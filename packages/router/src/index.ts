@@ -365,8 +365,8 @@ export async function startRouter(options: RouterOptions): Promise<RouterInstanc
   // El `history.go()` con que se deshace un atras bloqueado, a que posicion vuelve
   let restoringTo: number | null = null;
   let afterRestore: (() => void) | null = null;
-  // El `history.go()` de `proceed()`: ese `popstate` ya esta aceptado
-  let skipNextBlock = false;
+  // La posicion a la que lleva `proceed()`: ese `popstate` ya esta aceptado
+  let proceedingTo: number | null = null;
 
   const isClientNavigable = (target: URL): boolean => {
     if (target.origin !== window.location.origin) {
@@ -715,31 +715,49 @@ export async function startRouter(options: RouterOptions): Promise<RouterInstanc
   };
 
   const onPopState = (event: PopStateEvent): void => {
-    const index = readHistoryIndex(event.state);
+    let index = readHistoryIndex(event.state);
+    const from = new URL(currentHref);
+    const to = new URL(window.location.href);
+
+    // Un ancla la crea el navegador sin estado: se sella aqui, en su primer `popstate`,
+    // para que los saltos que la cruzan cuenten bien
+    if (index === null && to.pathname === from.pathname && to.search === from.search) {
+      index = to.href === from.href ? historyIndex : historyIndex + 1;
+      const previous = event.state && typeof event.state === "object" ? event.state : {};
+      window.history.replaceState({ ...previous, [HISTORY_INDEX]: index }, "");
+    }
+
+    // Cada espera dura un solo `popstate`: si llega otro, ya no se sabe donde esta
+    const expectedRestore = restoringTo;
+    const next = afterRestore;
+    const accepted = proceedingTo;
+    restoringTo = null;
+    afterRestore = null;
+    proceedingTo = null;
 
     // La vuelta atras de un bloqueo: la pantalla nunca cambio
-    if (restoringTo !== null && index === restoringTo) {
-      restoringTo = null;
+    if (index !== null && index === expectedRestore) {
       historyIndex = index;
-      const next = afterRestore;
-      afterRestore = null;
       next?.();
       return;
     }
 
-    const to = new URL(window.location.href);
-    const force = skipNextBlock;
-    skipNextBlock = false;
-    // Sin posicion (un ancla que creo el navegador) no se sabe cuanto deshacer
+    // Sin posicion (una entrada que no creo el router) no se sabe cuanto deshacer
     const delta = index === null ? 0 : index - historyIndex;
-    const blocker = force || delta === 0 ? undefined : findBlocker(new URL(currentHref), to);
-    if (blocker) {
+    const force = index !== null && index === accepted;
+    const blocker = force || delta === 0 ? undefined : findBlocker(from, to);
+    if (blocker && index !== null) {
+      const target = index;
       restoringTo = historyIndex;
       window.history.go(-delta);
       blocker.block(to, () => {
         const run = (): void => {
-          skipNextBlock = true;
-          window.history.go(delta);
+          // Desde donde se este: el usuario pudo moverse con el dialogo abierto
+          if (target === historyIndex) {
+            return;
+          }
+          proceedingTo = target;
+          window.history.go(target - historyIndex);
         };
         // Un `go()` antes de que termine el anterior se pierde
         if (restoringTo === null) {

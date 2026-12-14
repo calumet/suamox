@@ -164,6 +164,70 @@ describe("useBlocker", () => {
     expect(text()).toBe("pagina /");
   });
 
+  // happy-dom no crea entradas al pulsar un ancla; Chromium las crea con `state: null` y `popstate`
+  const clickAnchor = (hash: string) => {
+    window.history.pushState(null, "", hash);
+    window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+  };
+
+  it("cuenta las anclas al saltar varias entradas", async () => {
+    await act(async () => router!.navigate("/a"));
+    await act(async () => clickAnchor("#s"));
+    await act(async () => router!.navigate("/b"));
+    await mount(createElement(Editor, { when: true }));
+
+    await act(async () => window.history.go(-3));
+    expect(path()).toBe("/b");
+    expect(text()).toBe("pagina /b");
+    expect(blocker.to?.pathname).toBe("/");
+
+    await act(async () => blocker.proceed());
+    expect(path()).toBe("/");
+    expect(text()).toBe("pagina /");
+
+    // Adelante cruzando el ancla tambien pregunta
+    await act(async () => window.history.go(3));
+    expect(path()).toBe("/");
+    expect(blocker.to?.pathname).toBe("/b");
+  });
+
+  it("proceed() lleva al destino aunque el usuario se haya movido con el diálogo abierto", async () => {
+    await act(async () => router!.navigate("/a"));
+    await act(async () => router!.navigate("/b"));
+    await mount(createElement(Editor, { when: ({ to }: { to: URL }) => to.pathname === "/" }));
+
+    await act(async () => window.history.go(-2));
+    expect(path()).toBe("/b");
+    expect(blocker.state).toBe("blocked");
+
+    await act(async () => window.history.back());
+    expect(path()).toBe("/a");
+
+    await act(async () => blocker.proceed());
+    expect(path()).toBe("/");
+    expect(text()).toBe("pagina /");
+  });
+
+  it("replace conserva la posición de la entrada", async () => {
+    await act(async () => router!.navigate("/a"));
+    await act(async () => router!.navigate("/b", { replace: true }));
+    expect(window.history.state).toEqual({ suamoxIndex: 1 });
+    await mount(createElement(Editor, { when: true }));
+
+    await act(async () => window.history.back());
+    expect(path()).toBe("/b");
+    expect(blocker.to?.pathname).toBe("/");
+  });
+
+  it("al arrancar suma la posición sin perder el estado que había", async () => {
+    router!.dispose();
+    window.history.replaceState({ ajeno: 1 }, "", "/");
+    await act(async () => {
+      router = await startRouter({ routes, prefetch: false });
+    });
+    expect(window.history.state).toEqual({ ajeno: 1, suamoxIndex: 0 });
+  });
+
   it("deja pasar una entrada que no creó el router", async () => {
     await mount(createElement(Editor, { when: true }));
     window.history.pushState(null, "", "/b");

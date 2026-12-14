@@ -115,16 +115,16 @@ Devuelve:
 Qué retiene:
 
 - Los enlaces que intercepta el router y `router.navigate()`. La promesa de `navigate()` resuelve sin navegar.
-- Atrás y adelante entre entradas que creó el router. Cuando llega `popstate` la URL ya cambió, así que el router la devuelve con `history.go()` y `proceed()` la vuelve a llevar al destino.
+- Atrás y adelante, también los saltos de varias entradas del menú del botón Atrás. Cuando llega `popstate` la URL ya cambió, así que el router la devuelve con `history.go()` y `proceed()` la vuelve a llevar al destino.
 
 Qué no retiene:
 
 - Un cambio de solo el ancla (`#seccion`): no se sale de la página.
-- Las cargas completas: recargar, cerrar la pestaña, otro origen, una ruta `prerender` o de `/api`. Eso es de `beforeunload`; la `SaveBar` de Elise lo cubre con `retain`.
-- Atrás o adelante hacia una entrada que no creó el router, como la de un ancla que pulsó el usuario o un `history.pushState()` propio: sin su posición no se sabe cuánto deshacer.
+- Las cargas completas: recargar, cerrar la pestaña, otro origen, una URL del mismo origen sin ruta propia, una ruta `prerender` o de `/api`. Eso es de `beforeunload`; la `SaveBar` de Elise lo cubre con `retain`.
+- Atrás o adelante hacia una entrada que no creó el router ni el navegador con un ancla, como la de un `history.pushState()` propio: sin su posición no se sabe cuánto deshacer.
 - Las redirecciones de un loader, que siguen a una navegación ya aceptada, y `revalidate()`.
 
-Si hay varios `useBlocker()` montados, se preguntan en el orden en que se montaron y el primero que dice que sí se queda con la navegación; a los demás no se les pregunta.
+Si hay varios `useBlocker()` montados, se preguntan en el orden en que se registraron sus efectos y el primero que dice que sí se queda con la navegación; a los demás no se les pregunta. Ese orden es el de React: un hijo antes que su padre, y el que se vuelve a montar pasa al final. No cuentes con él: si dos piezas pueden retener a la vez, que cada una pinte su diálogo solo cuando le toque.
 
 El router guarda la posición de cada entrada en `history.state` (`suamoxIndex`). Si tu código llama a `history.replaceState()`, conserva ese campo.
 

@@ -4,7 +4,7 @@
 
 ### Features
 
-- **`useBlocker()` retiene la navegación interna.** Con un formulario sin guardar, la aplicación puede preguntar antes de salir con su propio diálogo: `useBlocker(shouldBlock)` acepta un booleano o `({ from, to }) => boolean` y devuelve `{ state, to, proceed, reset }`. Retiene los enlaces que intercepta el router, `router.navigate()` y atrás y adelante entre entradas que creó el router. Las cargas completas siguen siendo de `beforeunload`. Para deshacer un atrás bloqueado, cada entrada del historial lleva su posición en `history.state` (`suamoxIndex`); antes el router guardaba `{}`.
+- **`useBlocker()` retiene la navegación interna.** Con un formulario sin guardar, la aplicación puede preguntar antes de salir con su propio diálogo: `useBlocker(shouldBlock)` acepta un booleano o `({ from, to }) => boolean` y devuelve `{ state, to, proceed, reset }`. Retiene los enlaces que intercepta el router, `router.navigate()` y atrás y adelante, también los saltos de varias entradas. Las cargas completas siguen siendo de `beforeunload`. Para deshacer un atrás bloqueado, cada entrada del historial lleva su posición en `history.state` (`suamoxIndex`), también las de las anclas que crea el navegador; antes el router guardaba `{}`.
 
 ### Packages
 
