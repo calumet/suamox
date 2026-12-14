@@ -1,10 +1,18 @@
 import { Head } from "@calumet/suamox-head";
 import { useBlocker } from "@calumet/suamox-router";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
+
+const subscribe = () => () => {};
 
 export default function BloqueoPage() {
   const [dirty, setDirty] = useState(false);
   const blocker = useBlocker(dirty);
+  // Lo que se marque antes de hidratar lo deshace la hidratacion
+  const hydrated = useSyncExternalStore(
+    subscribe,
+    () => true,
+    () => false,
+  );
 
   return (
     <div>
@@ -13,7 +21,12 @@ export default function BloqueoPage() {
       </Head>
       <h1>Bloqueo</h1>
       <label>
-        <input type="checkbox" checked={dirty} onChange={(e) => setDirty(e.target.checked)} />
+        <input
+          type="checkbox"
+          checked={dirty}
+          disabled={!hydrated}
+          onChange={(e) => setDirty(e.target.checked)}
+        />
         Cambios sin guardar
       </label>
       <a href="/counter">Ir a Counter</a>

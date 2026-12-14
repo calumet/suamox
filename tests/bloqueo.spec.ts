@@ -1,8 +1,14 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+// La casilla se habilita al hidratar: antes, ni el router ni React estan listos
+const open = async (page: Page) => {
+  await page.goto("/bloqueo");
+  await expect(page.getByLabel("Cambios sin guardar")).toBeEnabled();
+};
 
 test.describe("useBlocker", () => {
   test("retiene un enlace interno hasta que se descartan los cambios", async ({ page }) => {
-    await page.goto("/bloqueo");
+    await open(page);
     await page.getByLabel("Cambios sin guardar").check();
 
     await page.getByRole("link", { name: "Ir a Counter" }).click();
@@ -19,7 +25,7 @@ test.describe("useBlocker", () => {
   });
 
   test("deshace un salto atrás que cruza un ancla y lo rehace al descartar", async ({ page }) => {
-    await page.goto("/bloqueo");
+    await open(page);
     await page.getByRole("link", { name: "Seccion" }).click();
     await expect(page).toHaveURL(/#seccion$/);
     await page.getByRole("link", { name: "Paso 2" }).click();
