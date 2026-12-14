@@ -11,7 +11,7 @@ import {
   type RouteRecord,
 } from "@calumet/suamox";
 import { HeadProvider } from "@calumet/suamox-head";
-import { createElement } from "react";
+import { createElement, useEffect, useRef, useState } from "react";
 import type { Root } from "react-dom/client";
 
 export interface RouterOptions {
@@ -160,6 +160,95 @@ export function revalidate(): Promise<void> {
   return Promise.resolve();
 }
 
+export interface BlockerNavigation {
+  from: URL;
+  to: URL;
+}
+
+export type BlockerFunction = (navigation: BlockerNavigation) => boolean;
+
+export interface Blocker {
+  state: "unblocked" | "blocked";
+  /** El destino retenido mientras `state` es `"blocked"`. */
+  to: URL | null;
+  /** Sigue al destino sin volver a preguntar. */
+  proceed: () => void;
+  /** Se queda en la pantalla actual. */
+  reset: () => void;
+}
+
+interface BlockerEntry {
+  shouldBlock: BlockerFunction;
+  block: (to: URL, proceed: () => void) => void;
+}
+
+// Del modulo y no del router: quien usa el hook no tiene la instancia de `startRouter()`
+const blockers = new Set<BlockerEntry>();
+
+const noop = (): void => {};
+
+/**
+ * Retiene la navegación interna (enlaces, `navigate()`, atrás y adelante) mientras
+ * `shouldBlock` diga que sí. Recargar o cerrar la pestaña es cosa de `beforeunload`.
+ */
+export function useBlocker(shouldBlock: boolean | BlockerFunction): Blocker {
+  const [pending, setPending] = useState<{ to: URL; proceed: () => void } | null>(null);
+  const latest = useRef(shouldBlock);
+
+  useEffect(() => {
+    latest.current = shouldBlock;
+  });
+
+  useEffect(() => {
+    const entry: BlockerEntry = {
+      shouldBlock: (navigation) => {
+        const current = latest.current;
+        return typeof current === "function" ? current(navigation) : current;
+      },
+      block: (to, proceed) => setPending({ to, proceed }),
+    };
+    blockers.add(entry);
+    return () => {
+      blockers.delete(entry);
+    };
+  }, []);
+
+  if (!pending) {
+    return { state: "unblocked", to: null, proceed: noop, reset: noop };
+  }
+  return {
+    state: "blocked",
+    to: pending.to,
+    proceed: () => {
+      setPending(null);
+      pending.proceed();
+    },
+    reset: () => setPending(null),
+  };
+}
+
+/** El primer bloqueador registrado que retiene esta navegación. */
+const findBlocker = (from: URL, to: URL): BlockerEntry | undefined => {
+  // Misma pagina: no se sale de ella, solo cambia el ancla
+  if (from.pathname === to.pathname && from.search === to.search) {
+    return undefined;
+  }
+  for (const entry of blockers) {
+    if (entry.shouldBlock({ from, to })) {
+      return entry;
+    }
+  }
+  return undefined;
+};
+
+/** Cada entrada que crea el router lleva su posicion, para deshacer un atras bloqueado. */
+const HISTORY_INDEX = "suamoxIndex";
+
+const readHistoryIndex = (state: unknown): number | null => {
+  const value = (state as Record<string, unknown> | null)?.[HISTORY_INDEX];
+  return typeof value === "number" ? value : null;
+};
+
 /** Respuesta de una acción con estado de fallo. `data` es el cuerpo ya leído. */
 export class ActionError extends Error {
   readonly status: number;
@@ -263,6 +352,21 @@ export async function startRouter(options: RouterOptions): Promise<RouterInstanc
   // `/es/correos` de `/en/correos`, que comparten layout
   let currentParams: Record<string, string> = {};
   let currentSearch = "";
+
+  // Una recarga conserva el `history.state`, y con el la posicion de la entrada
+  const initialState: unknown = window.history.state;
+  let historyIndex = readHistoryIndex(initialState) ?? 0;
+  if (readHistoryIndex(initialState) === null) {
+    const previous = initialState && typeof initialState === "object" ? initialState : {};
+    window.history.replaceState({ ...previous, [HISTORY_INDEX]: 0 }, "");
+  }
+  // La URL que se ve: al llegar `popstate` `location` ya muestra el destino
+  let currentHref = window.location.href;
+  // El `history.go()` con que se deshace un atras bloqueado, a que posicion vuelve
+  let restoringTo: number | null = null;
+  let afterRestore: (() => void) | null = null;
+  // El `history.go()` de `proceed()`: ese `popstate` ya esta aceptado
+  let skipNextBlock = false;
 
   const isClientNavigable = (target: URL): boolean => {
     if (target.origin !== window.location.origin) {
@@ -439,7 +543,8 @@ export async function startRouter(options: RouterOptions): Promise<RouterInstanc
           throw new Error(`[suamox-router] Too many redirects: ${redirectTo.pathname}`);
         }
         const nextUrl = `${redirectTo.pathname}${redirectTo.search}${redirectTo.hash}`;
-        window.history.replaceState({}, "", nextUrl);
+        window.history.replaceState({ [HISTORY_INDEX]: historyIndex }, "", nextUrl);
+        currentHref = window.location.href;
         return renderLocation(redirectTo, { scroll, redirects: redirects + 1 });
       }
       window.location.assign(redirectTo.toString());
@@ -485,7 +590,11 @@ export async function startRouter(options: RouterOptions): Promise<RouterInstanc
     }
   };
 
-  const navigate = async (to: string, options?: NavigateOptions): Promise<void> => {
+  const navigateTo = async (
+    to: string,
+    options: NavigateOptions | undefined,
+    force: boolean,
+  ): Promise<void> => {
     const url = new URL(to, origin);
 
     if (!isClientNavigable(url)) {
@@ -493,19 +602,31 @@ export async function startRouter(options: RouterOptions): Promise<RouterInstanc
       if (!hasSafeRedirectProtocol(url.href)) {
         throw new Error(`[suamox-router] Blocked navigation to unsafe URL: ${url.href}`);
       }
+      // Una carga completa la retiene `beforeunload`, no los bloqueadores
       window.location.assign(url.toString());
+      return;
+    }
+
+    const blocker = force ? undefined : findBlocker(new URL(currentHref), url);
+    if (blocker) {
+      blocker.block(url, () => void navigateTo(url.href, options, true));
       return;
     }
 
     const nextUrl = `${url.pathname}${url.search}${url.hash}`;
     if (options?.replace) {
-      window.history.replaceState({}, "", nextUrl);
+      window.history.replaceState({ [HISTORY_INDEX]: historyIndex }, "", nextUrl);
     } else {
-      window.history.pushState({}, "", nextUrl);
+      historyIndex += 1;
+      window.history.pushState({ [HISTORY_INDEX]: historyIndex }, "", nextUrl);
     }
+    currentHref = window.location.href;
 
     await renderLocation(url, { scroll: options?.scroll ?? true });
   };
+
+  const navigate = (to: string, options?: NavigateOptions): Promise<void> =>
+    navigateTo(to, options, false);
 
   const revalidateRoute = (): Promise<void> =>
     renderLocation(new URL(window.location.href), { scroll: false, revalidate: true });
@@ -593,8 +714,48 @@ export async function startRouter(options: RouterOptions): Promise<RouterInstanc
     prefetchRoute(url);
   };
 
-  const onPopState = (): void => {
-    void renderLocation(new URL(window.location.href), { scroll: false });
+  const onPopState = (event: PopStateEvent): void => {
+    const index = readHistoryIndex(event.state);
+
+    // La vuelta atras de un bloqueo: la pantalla nunca cambio
+    if (restoringTo !== null && index === restoringTo) {
+      restoringTo = null;
+      historyIndex = index;
+      const next = afterRestore;
+      afterRestore = null;
+      next?.();
+      return;
+    }
+
+    const to = new URL(window.location.href);
+    const force = skipNextBlock;
+    skipNextBlock = false;
+    // Sin posicion (un ancla que creo el navegador) no se sabe cuanto deshacer
+    const delta = index === null ? 0 : index - historyIndex;
+    const blocker = force || delta === 0 ? undefined : findBlocker(new URL(currentHref), to);
+    if (blocker) {
+      restoringTo = historyIndex;
+      window.history.go(-delta);
+      blocker.block(to, () => {
+        const run = (): void => {
+          skipNextBlock = true;
+          window.history.go(delta);
+        };
+        // Un `go()` antes de que termine el anterior se pierde
+        if (restoringTo === null) {
+          run();
+        } else {
+          afterRestore = run;
+        }
+      });
+      return;
+    }
+
+    if (index !== null) {
+      historyIndex = index;
+    }
+    currentHref = to.href;
+    void renderLocation(to, { scroll: false });
   };
 
   // Registrar event listeners antes de la hidratacion para que los clicks

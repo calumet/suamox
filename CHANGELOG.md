@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.27.0 (2026-12-14)
+
+### Features
+
+- **`useBlocker()` retiene la navegación interna.** Con un formulario sin guardar, la aplicación puede preguntar antes de salir con su propio diálogo: `useBlocker(shouldBlock)` acepta un booleano o `({ from, to }) => boolean` y devuelve `{ state, to, proceed, reset }`. Retiene los enlaces que intercepta el router, `router.navigate()` y atrás y adelante entre entradas que creó el router. Las cargas completas siguen siendo de `beforeunload`. Para deshacer un atrás bloqueado, cada entrada del historial lleva su posición en `history.state` (`suamoxIndex`); antes el router guardaba `{}`.
+
+### Packages
+
+| Paquete                      | Version anterior | Nueva version |
+| ---------------------------- | ---------------- | ------------- |
+| `@calumet/suamox-create-app` | 0.5.9            | 0.5.10        |
+| `@calumet/suamox-router`     | 0.14.0           | 0.15.0        |
+
 ## 0.26.0 (2026-11-03)
 
 ### Breaking Changes
