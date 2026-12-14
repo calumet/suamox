@@ -180,16 +180,28 @@ export interface Blocker {
 interface BlockerEntry {
   shouldBlock: BlockerFunction;
   block: (to: URL, proceed: () => void) => void;
+  release: () => void;
 }
 
 // Del modulo y no del router: quien usa el hook no tiene la instancia de `startRouter()`
 const blockers = new Set<BlockerEntry>();
+// El que tiene la navegacion retenida: una nueva retenida le quita la suya
+let holder: BlockerEntry | null = null;
+
+const hold = (entry: BlockerEntry, to: URL, proceed: () => void): void => {
+  if (holder && holder !== entry) {
+    holder.release();
+  }
+  holder = entry;
+  entry.block(to, proceed);
+};
 
 const noop = (): void => {};
 
 /**
- * Retiene la navegación interna (enlaces, `navigate()`, atrás y adelante) mientras
- * `shouldBlock` diga que sí. Recargar o cerrar la pestaña es cosa de `beforeunload`.
+ * Retiene la navegación interna (enlaces, `navigate()` y, con Navigation API, atrás y
+ * adelante) mientras `shouldBlock` diga que sí. Recargar o cerrar la pestaña es cosa de
+ * `beforeunload`.
  */
 export function useBlocker(shouldBlock: boolean | BlockerFunction): Blocker {
   const [pending, setPending] = useState<{ to: URL; proceed: () => void } | null>(null);
@@ -199,6 +211,8 @@ export function useBlocker(shouldBlock: boolean | BlockerFunction): Blocker {
     latest.current = shouldBlock;
   });
 
+  const entryRef = useRef<BlockerEntry | null>(null);
+
   useEffect(() => {
     const entry: BlockerEntry = {
       shouldBlock: (navigation) => {
@@ -206,24 +220,35 @@ export function useBlocker(shouldBlock: boolean | BlockerFunction): Blocker {
         return typeof current === "function" ? current(navigation) : current;
       },
       block: (to, proceed) => setPending({ to, proceed }),
+      release: () => setPending(null),
     };
+    entryRef.current = entry;
     blockers.add(entry);
     return () => {
       blockers.delete(entry);
+      if (holder === entry) {
+        holder = null;
+      }
     };
   }, []);
 
   if (!pending) {
     return { state: "unblocked", to: null, proceed: noop, reset: noop };
   }
+  const settle = (): void => {
+    setPending(null);
+    if (holder === entryRef.current) {
+      holder = null;
+    }
+  };
   return {
     state: "blocked",
     to: pending.to,
     proceed: () => {
-      setPending(null);
+      settle();
       pending.proceed();
     },
-    reset: () => setPending(null),
+    reset: settle,
   };
 }
 
@@ -241,22 +266,23 @@ const findBlocker = (from: URL, to: URL): BlockerEntry | undefined => {
   return undefined;
 };
 
-/** Cada entrada que crea el router lleva su posicion, para deshacer un atras bloqueado. */
-const HISTORY_INDEX = "suamoxIndex";
+interface NavigationLike {
+  currentEntry: { index: number } | null;
+  entries: () => Array<{ url: string | null }>;
+  addEventListener: (type: "currententrychange", listener: (event: Event) => void) => void;
+  removeEventListener: (type: "currententrychange", listener: (event: Event) => void) => void;
+}
 
 /**
- * La posicion real de la entrada, con la Navigation API. Sin ella vale `suamoxIndex`, que
- * no ve las entradas que el router no creo ni las anclas que no paso por su `popstate`.
+ * Sin la Navigation API no se sabe donde cae un `popstate`, y un `history.go()` con la
+ * posicion adivinada puede sacar de la aplicacion: atras y adelante no se retienen.
  */
-const navigationIndex = (): number | null => {
-  const { navigation } = window as { navigation?: { currentEntry: { index: number } | null } };
-  const index = navigation?.currentEntry?.index;
-  return typeof index === "number" && index >= 0 ? index : null;
-};
+const getNavigation = (): NavigationLike | undefined =>
+  (window as { navigation?: NavigationLike }).navigation;
 
-const readHistoryIndex = (state: unknown): number | null => {
-  const value = (state as Record<string, unknown> | null)?.[HISTORY_INDEX];
-  return typeof value === "number" ? value : null;
+const navigationIndex = (): number | null => {
+  const index = getNavigation()?.currentEntry?.index;
+  return typeof index === "number" && index >= 0 ? index : null;
 };
 
 /** Respuesta de una acción con estado de fallo. `data` es el cuerpo ya leído. */
@@ -363,15 +389,18 @@ export async function startRouter(options: RouterOptions): Promise<RouterInstanc
   let currentParams: Record<string, string> = {};
   let currentSearch = "";
 
-  // Una recarga conserva el `history.state`, y con el la posicion de la entrada
-  const initialState: unknown = window.history.state;
-  let historyIndex = navigationIndex() ?? readHistoryIndex(initialState) ?? 0;
-  if (readHistoryIndex(initialState) === null) {
-    const previous = initialState && typeof initialState === "object" ? initialState : {};
-    window.history.replaceState({ ...previous, [HISTORY_INDEX]: historyIndex }, "");
-  }
+  // La posicion de la entrada que muestra la pantalla; `null` sin Navigation API
+  let historyIndex = navigationIndex();
   // La URL que se ve: al llegar `popstate` `location` ya muestra el destino
   let currentHref = window.location.href;
+  // Un `pushState()`, un ancla o un `location.replace()` de cualquiera mueven la posicion
+  const onCurrentEntryChange = (event: Event): void => {
+    if ((event as Event & { navigationType?: string }).navigationType !== "traverse") {
+      historyIndex = navigationIndex();
+      currentHref = window.location.href;
+    }
+  };
+  getNavigation()?.addEventListener("currententrychange", onCurrentEntryChange);
   // El `history.go()` con que se deshace un atras bloqueado, a que posicion vuelve
   let restoringTo: number | null = null;
   let afterRestore: (() => void) | null = null;
@@ -553,7 +582,7 @@ export async function startRouter(options: RouterOptions): Promise<RouterInstanc
           throw new Error(`[suamox-router] Too many redirects: ${redirectTo.pathname}`);
         }
         const nextUrl = `${redirectTo.pathname}${redirectTo.search}${redirectTo.hash}`;
-        window.history.replaceState({ [HISTORY_INDEX]: historyIndex }, "", nextUrl);
+        window.history.replaceState({}, "", nextUrl);
         currentHref = window.location.href;
         return renderLocation(redirectTo, { scroll, redirects: redirects + 1 });
       }
@@ -623,18 +652,17 @@ export async function startRouter(options: RouterOptions): Promise<RouterInstanc
     }
     const blocker = force ? undefined : findBlocker(new URL(currentHref), url);
     if (blocker) {
-      blocker.block(url, () => void navigateTo(url.href, options, true));
+      hold(blocker, url, () => void navigateTo(url.href, options, true));
       return;
     }
 
     const nextUrl = `${url.pathname}${url.search}${url.hash}`;
     if (options?.replace) {
-      window.history.replaceState({ [HISTORY_INDEX]: historyIndex }, "", nextUrl);
+      window.history.replaceState({}, "", nextUrl);
     } else {
-      historyIndex += 1;
-      window.history.pushState({ [HISTORY_INDEX]: historyIndex }, "", nextUrl);
-      historyIndex = navigationIndex() ?? historyIndex;
+      window.history.pushState({}, "", nextUrl);
     }
+    historyIndex = navigationIndex();
     currentHref = window.location.href;
 
     await renderLocation(url, { scroll: options?.scroll ?? true });
@@ -701,14 +729,7 @@ export async function startRouter(options: RouterOptions): Promise<RouterInstanc
     }
 
     const url = new URL(href, window.location.href);
-    if (isSameDocumentHash(url)) {
-      // El ancla la sigue el navegador; su `popstate` compara con la URL de justo antes
-      if (restoringTo === null) {
-        currentHref = window.location.href;
-      }
-      return;
-    }
-    if (!isClientNavigable(url)) {
+    if (isSameDocumentHash(url) || !isClientNavigable(url)) {
       return;
     }
 
@@ -736,18 +757,10 @@ export async function startRouter(options: RouterOptions): Promise<RouterInstanc
     prefetchRoute(url);
   };
 
-  const onPopState = (event: PopStateEvent): void => {
-    let index = navigationIndex() ?? readHistoryIndex(event.state);
+  const onPopState = (): void => {
+    const index = navigationIndex();
     const from = new URL(currentHref);
     const to = new URL(window.location.href);
-
-    // Sin Navigation API, un ancla la crea el navegador sin estado: se sella aqui, en su
-    // primer `popstate`, para que los saltos que la cruzan cuenten bien
-    if (index === null && to.pathname === from.pathname && to.search === from.search) {
-      index = to.href === from.href ? historyIndex : historyIndex + 1;
-      const previous = event.state && typeof event.state === "object" ? event.state : {};
-      window.history.replaceState({ ...previous, [HISTORY_INDEX]: index }, "");
-    }
 
     // Cada espera dura un solo `popstate`: si llega otro, ya no se sabe donde esta
     const expectedRestore = restoringTo;
@@ -764,22 +777,26 @@ export async function startRouter(options: RouterOptions): Promise<RouterInstanc
       return;
     }
 
-    // Sin posicion (una entrada que no creo el router) no se sabe cuanto deshacer
-    const delta = index === null ? 0 : index - historyIndex;
+    // Sin posicion no se sabe cuanto deshacer
+    const delta = index === null || historyIndex === null ? 0 : index - historyIndex;
     const force = index !== null && index === accepted;
     const blocker = force || delta === 0 ? undefined : findBlocker(from, to);
-    if (blocker && index !== null) {
+    if (blocker && index !== null && historyIndex !== null) {
       const target = index;
       restoringTo = historyIndex;
       window.history.go(-delta);
-      blocker.block(to, () => {
+      hold(blocker, to, () => {
         const run = (): void => {
-          // Desde donde se este: el usuario pudo moverse con el dialogo abierto
-          if (target === historyIndex) {
+          // El usuario pudo moverse con el dialogo abierto, y un push poda lo de delante
+          const entry = getNavigation()?.entries()[target];
+          if (historyIndex === null || entry?.url !== to.href) {
+            void navigateTo(to.href, undefined, true);
             return;
           }
-          proceedingTo = target;
-          window.history.go(target - historyIndex);
+          if (target !== historyIndex) {
+            proceedingTo = target;
+            window.history.go(target - historyIndex);
+          }
         };
         // Un `go()` antes de que termine el anterior se pierde
         if (restoringTo === null) {
@@ -819,6 +836,7 @@ export async function startRouter(options: RouterOptions): Promise<RouterInstanc
       }
       document.removeEventListener("click", onClick);
       window.removeEventListener("popstate", onPopState);
+      getNavigation()?.removeEventListener("currententrychange", onCurrentEntryChange);
       if (prefetch) {
         document.removeEventListener("mouseover", onPrefetch, true);
         document.removeEventListener("focusin", onPrefetch, true);

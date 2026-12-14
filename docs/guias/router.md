@@ -115,18 +115,16 @@ Devuelve:
 Qué retiene:
 
 - Los enlaces que intercepta el router y `router.navigate()`. La promesa de `navigate()` resuelve sin navegar.
-- Atrás y adelante, también los saltos de varias entradas del menú del botón Atrás. Cuando llega `popstate` la URL ya cambió, así que el router la devuelve con `history.go()` y `proceed()` la vuelve a llevar al destino.
+- Atrás y adelante dentro del mismo documento, también los saltos de varias entradas del menú del botón Atrás. Cuando llega `popstate` la URL ya cambió, así que el router la devuelve con `history.go()` y `proceed()` la vuelve a llevar al destino. Para eso lee la posición de cada entrada con la [Navigation API](https://developer.mozilla.org/en-US/docs/Web/API/Navigation_API) (Chrome 102, Firefox 147, Safari 26.2). Sin ella no retiene atrás ni adelante: un `history.go()` con la posición adivinada podría sacar al usuario de la aplicación.
 
 Qué no retiene:
 
 - Un cambio de solo el ancla (`#seccion`): no se sale de la página.
-- Las cargas completas: recargar, cerrar la pestaña, otro origen, una URL del mismo origen sin ruta propia, una ruta `prerender` o de `/api`. Eso es de `beforeunload`; la `SaveBar` de Elise lo cubre con `retain`.
-- Solo en navegadores sin [Navigation API](https://developer.mozilla.org/en-US/docs/Web/API/Navigation_API) (Safari antes de 26.2, Firefox antes de 147): atrás o adelante hacia una entrada cuya posición no conoce el router, como la de un `history.pushState()` propio, la de un `location.replace("#...")` o la de un ancla pulsada antes de hidratar. Con la Navigation API el router lee la posición real de cada entrada y no tiene esta limitación.
+- Las cargas completas: recargar, cerrar la pestaña, otro origen, una URL del mismo origen sin ruta propia o de `/api`, y atrás o adelante hacia otro documento, como la página de la que se llegó a la aplicación. Eso es de `beforeunload`; la `SaveBar` de Elise lo cubre con `retain`.
+- Una ruta `prerender` es carga completa solo si el router ya cargó su módulo (por ejemplo, con el prefetch al pasar el puntero). Si no, la navega como cualquier otra y sí la retiene.
 - Las redirecciones de un loader, que siguen a una navegación ya aceptada, y `revalidate()`.
 
-Si hay varios `useBlocker()` montados, se preguntan en el orden en que se registraron sus efectos y el primero que dice que sí se queda con la navegación; a los demás no se les pregunta. Ese orden es el de React: un hijo antes que su padre, y el que se vuelve a montar pasa al final. No cuentes con él: si dos piezas pueden retener a la vez, que cada una pinte su diálogo solo cuando le toque.
-
-Para los navegadores sin Navigation API, el router guarda la posición de cada entrada en `history.state` (`suamoxIndex`). Si tu código llama a `history.replaceState()`, conserva ese campo.
+Si hay varios `useBlocker()` montados, se preguntan en el orden en que se registraron sus efectos y el primero que dice que sí se queda con la navegación; a los demás no se les pregunta. Ese orden es el de React: un hijo antes que su padre, y el que se vuelve a montar pasa al final. Si una navegación nueva la retiene otro, el anterior vuelve a `"unblocked"`: solo un diálogo queda abierto.
 
 ## Opt-out por enlace
 

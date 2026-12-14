@@ -4,7 +4,7 @@
 
 ### Features
 
-- **`useBlocker()` retiene la navegación interna.** Con un formulario sin guardar, la aplicación puede preguntar antes de salir con su propio diálogo: `useBlocker(shouldBlock)` acepta un booleano o `({ from, to }) => boolean` y devuelve `{ state, to, proceed, reset }`. Retiene los enlaces que intercepta el router, `router.navigate()` y atrás y adelante, también los saltos de varias entradas. Las cargas completas siguen siendo de `beforeunload`. Para deshacer un atrás bloqueado, el router lee la posición de la entrada con la Navigation API y, en los navegadores que no la tienen, de `history.state` (`suamoxIndex`), que ahora pone en cada entrada; antes guardaba `{}`.
+- **`useBlocker()` retiene la navegación interna.** Con un formulario sin guardar, la aplicación puede preguntar antes de salir con su propio diálogo: `useBlocker(shouldBlock)` acepta un booleano o `({ from, to }) => boolean` y devuelve `{ state, to, proceed, reset }`. Retiene los enlaces que intercepta el router y `router.navigate()`. Con la Navigation API (Chrome 102, Firefox 147, Safari 26.2) retiene también atrás y adelante dentro del documento, incluidos los saltos de varias entradas; sin ella los deja pasar. Las cargas completas siguen siendo de `beforeunload`.
 
 ### Packages
 

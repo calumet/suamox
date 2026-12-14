@@ -28,11 +28,71 @@ const page = (path: string): RouteRecord => ({
 
 const routes = [page("/"), page("/a"), page("/b")];
 
+/**
+ * happy-dom no trae Navigation API: esta lleva la posicion de cada entrada como el
+ * navegador, a partir de la entrada actual. Devuelve el `go()` que la mueve.
+ */
+const installNavigation = (): ((delta: number) => void) => {
+  const history = window.history;
+  const urls = [window.location.href];
+  let index = 0;
+  const listeners = new Set<(event: Event) => void>();
+  const change = (navigationType: string) => {
+    for (const listener of listeners) {
+      listener(Object.assign(new Event("currententrychange"), { navigationType }));
+    }
+  };
+  const push = history.pushState.bind(history);
+  const replace = history.replaceState.bind(history);
+  const go = history.go.bind(history);
+
+  vi.spyOn(history, "pushState").mockImplementation((state, unused, url) => {
+    push(state, unused, url);
+    urls.splice(index + 1, urls.length, window.location.href);
+    index += 1;
+    change("push");
+  });
+  vi.spyOn(history, "replaceState").mockImplementation((state, unused, url) => {
+    replace(state, unused, url);
+    urls[index] = window.location.href;
+    change("replace");
+  });
+  // happy-dom dispara el `popstate` dentro de `go()`: la posicion se mueve antes
+  const traverse = (delta = 0) => {
+    const target = index + delta;
+    if (delta !== 0 && target >= 0 && target < urls.length) {
+      index = target;
+      go(delta);
+    }
+  };
+  vi.spyOn(history, "go").mockImplementation(traverse);
+  vi.spyOn(history, "back").mockImplementation(() => traverse(-1));
+  vi.spyOn(history, "forward").mockImplementation(() => traverse(1));
+
+  Object.defineProperty(window, "navigation", {
+    configurable: true,
+    value: {
+      get currentEntry() {
+        return { index };
+      },
+      entries: () => urls.map((url) => ({ url })),
+      addEventListener: (_type: string, listener: (event: Event) => void) => {
+        listeners.add(listener);
+      },
+      removeEventListener: (_type: string, listener: (event: Event) => void) => {
+        listeners.delete(listener);
+      },
+    },
+  });
+  return traverse;
+};
+
 describe("useBlocker", () => {
   let router: RouterInstance | null = null;
   let host: Root | null = null;
   let blocker: Blocker;
   let blockerB: Blocker;
+  let traverse: (delta: number) => void;
 
   function Editor({ when }: { when: boolean | BlockerFunction }) {
     blocker = useBlocker(when);
@@ -50,6 +110,12 @@ describe("useBlocker", () => {
     });
   };
 
+  const start = async () => {
+    await act(async () => {
+      router = await startRouter({ routes, prefetch: false });
+    });
+  };
+
   const path = () => window.location.pathname;
   const text = () => document.getElementById("root")!.textContent;
 
@@ -57,9 +123,8 @@ describe("useBlocker", () => {
     window.history.replaceState(null, "", "/");
     document.body.innerHTML = '<div id="root"></div><div id="host"></div><a href="/a">a</a>';
     host = createRoot(document.getElementById("host")!);
-    await act(async () => {
-      router = await startRouter({ routes, prefetch: false });
-    });
+    traverse = installNavigation();
+    await start();
   });
 
   afterEach(async () => {
@@ -67,6 +132,7 @@ describe("useBlocker", () => {
     router?.dispose();
     router = null;
     vi.restoreAllMocks();
+    delete (window as { navigation?: unknown }).navigation;
     document.body.innerHTML = "";
   });
 
@@ -145,9 +211,8 @@ describe("useBlocker", () => {
     await act(async () => router!.navigate("/a"));
     await mount(createElement(Editor, { when: true }));
     // En un navegador `go()` es asincrono; happy-dom dispara el `popstate` en el acto
-    const go = window.history.go.bind(window.history);
     const pending: number[] = [];
-    vi.spyOn(window.history, "go").mockImplementation((delta) => {
+    vi.mocked(window.history.go).mockImplementation((delta) => {
       pending.push(delta ?? 0);
     });
 
@@ -157,55 +222,18 @@ describe("useBlocker", () => {
     // El segundo `go()` no sale hasta que llega el `popstate` del primero
     expect(pending).toEqual([1]);
 
-    await act(async () => go(pending.shift()));
+    await act(async () => traverse(pending.shift()!));
     expect(pending).toEqual([-1]);
-    await act(async () => go(pending.shift()));
+    await act(async () => traverse(pending.shift()!));
     expect(path()).toBe("/");
     expect(text()).toBe("pagina /");
   });
 
-  // happy-dom no crea entradas al pulsar un ancla; Chromium las crea con `state: null` y `popstate`
+  // Chromium crea la entrada de un ancla con `state: null` y le dispara `popstate`
   const clickAnchor = (hash: string) => {
-    const anchor = document.createElement("a");
-    anchor.href = hash;
-    // Despues del router, que escucha en `document`: la entrada se crea a mano
-    window.addEventListener("click", (event) => event.preventDefault(), { once: true });
-    document.body.append(anchor);
-    anchor.click();
-    anchor.remove();
     window.history.pushState(null, "", hash);
     window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
   };
-
-  it("un popstate ajeno cancela la espera de la vuelta y su proceed()", async () => {
-    await act(async () => router!.navigate("/a"));
-    await act(async () => router!.navigate("/b"));
-    await mount(createElement(Editor, { when: true }));
-    // La vuelta se pierde, como en Chromium con dos Atrás seguidos
-    const go = vi.spyOn(window.history, "go").mockImplementation(() => {});
-
-    await act(async () => window.history.back());
-    await act(async () => blocker.proceed());
-    go.mockRestore();
-
-    await act(async () => window.history.back());
-    // Se vuelve a preguntar y el `proceed()` viejo no se ejecuta con la vuelta nueva
-    expect(path()).toBe("/b");
-    expect(text()).toBe("pagina /b");
-    expect(blocker.state).toBe("blocked");
-    expect(blocker.to?.pathname).toBe("/");
-  });
-
-  it("un replaceState ajeno antes de un ancla no descuadra las posiciones", async () => {
-    window.history.replaceState(window.history.state, "", "/?q=a");
-    await act(async () => clickAnchor("#s"));
-    await act(async () => router!.navigate("/a"));
-    await mount(createElement(Editor, { when: true }));
-
-    await act(async () => window.history.back());
-    expect(path()).toBe("/a");
-    expect(blocker.to?.hash).toBe("#s");
-  });
 
   it("cuenta las anclas al saltar varias entradas", async () => {
     await act(async () => router!.navigate("/a"));
@@ -228,6 +256,37 @@ describe("useBlocker", () => {
     expect(blocker.to?.pathname).toBe("/b");
   });
 
+  it("un popstate ajeno cancela la espera de la vuelta y su proceed()", async () => {
+    await act(async () => router!.navigate("/a"));
+    await act(async () => router!.navigate("/b"));
+    await mount(createElement(Editor, { when: true }));
+    // La vuelta se pierde, como en Chromium con dos Atrás seguidos
+    const go = vi.mocked(window.history.go).mockImplementation(() => {});
+
+    await act(async () => window.history.back());
+    await act(async () => blocker.proceed());
+    go.mockImplementation(traverse);
+
+    await act(async () => window.history.back());
+    // Se vuelve a preguntar y el `proceed()` viejo no se ejecuta con la vuelta nueva
+    expect(path()).toBe("/b");
+    expect(text()).toBe("pagina /b");
+    expect(blocker.state).toBe("blocked");
+    expect(blocker.to?.pathname).toBe("/");
+  });
+
+  it("la vuelta respeta un pushState propio de la aplicación", async () => {
+    await act(async () => router!.navigate("/a"));
+    await act(async () => router!.navigate("/b"));
+    window.history.pushState({ modal: true }, "", "/b?modal=1");
+    await mount(createElement(Editor, { when: true }));
+
+    await act(async () => window.history.go(-2));
+    expect(window.location.search).toBe("?modal=1");
+    expect(blocker.to?.pathname).toBe("/a");
+    expect(blocker.to?.search).toBe("");
+  });
+
   it("proceed() lleva al destino aunque el usuario se haya movido con el diálogo abierto", async () => {
     await act(async () => router!.navigate("/a"));
     await act(async () => router!.navigate("/b"));
@@ -245,10 +304,26 @@ describe("useBlocker", () => {
     expect(text()).toBe("pagina /");
   });
 
-  it("replace conserva la posición de la entrada", async () => {
+  it("proceed() navega al destino si un push podó su entrada", async () => {
+    await act(async () => router!.navigate("/a"));
+    await act(async () => router!.navigate("/b"));
+    await act(async () => window.history.go(-2));
+    await mount(createElement(Editor, { when: ({ to }: { to: URL }) => to.pathname === "/b" }));
+
+    await act(async () => window.history.go(2));
+    expect(path()).toBe("/");
+    expect(blocker.to?.pathname).toBe("/b");
+
+    // Una navegacion permitida con el dialogo abierto borra las entradas de delante
+    await act(async () => router!.navigate("/a"));
+    await act(async () => blocker.proceed());
+    expect(path()).toBe("/b");
+    expect(text()).toBe("pagina /b");
+  });
+
+  it("replace no descuadra las posiciones", async () => {
     await act(async () => router!.navigate("/a"));
     await act(async () => router!.navigate("/b", { replace: true }));
-    expect(window.history.state).toEqual({ suamoxIndex: 1 });
     await mount(createElement(Editor, { when: true }));
 
     await act(async () => window.history.back());
@@ -256,22 +331,38 @@ describe("useBlocker", () => {
     expect(blocker.to?.pathname).toBe("/");
   });
 
-  it("al arrancar suma la posición sin perder el estado que había", async () => {
+  it("sin Navigation API retiene los enlaces pero no atrás ni adelante", async () => {
     router!.dispose();
-    window.history.replaceState({ ajeno: 1 }, "", "/");
-    await act(async () => {
-      router = await startRouter({ routes, prefetch: false });
-    });
-    expect(window.history.state).toEqual({ ajeno: 1, suamoxIndex: 0 });
-  });
-
-  it("deja pasar una entrada que no creó el router", async () => {
+    vi.restoreAllMocks();
+    delete (window as { navigation?: unknown }).navigation;
+    document
+      .getElementById("root")!
+      .replaceWith(Object.assign(document.createElement("div"), { id: "root" }));
+    await start();
+    await act(async () => router!.navigate("/a"));
     await mount(createElement(Editor, { when: true }));
-    window.history.pushState(null, "", "/b");
 
     await act(async () => window.history.back());
-    await act(async () => window.history.forward());
-    expect(path()).toBe("/b");
+    expect(path()).toBe("/");
+    expect(text()).toBe("pagina /");
+    expect(blocker.state).toBe("unblocked");
+
+    await act(async () => router!.navigate("/b"));
+    expect(path()).toBe("/");
+    expect(blocker.to?.pathname).toBe("/b");
+  });
+
+  it("una navegación retenida nueva le quita la suya al bloqueador anterior", async () => {
+    await mount(
+      createElement(Editor, { key: "a", when: ({ to }: { to: URL }) => to.pathname === "/a" }),
+      createElement(OtherEditor, { key: "b", when: ({ to }: { to: URL }) => to.pathname === "/b" }),
+    );
+
+    await act(async () => router!.navigate("/a"));
+    expect(blocker.state).toBe("blocked");
+
+    await act(async () => router!.navigate("/b"));
+    expect(blockerB.state).toBe("blocked");
     expect(blocker.state).toBe("unblocked");
   });
 

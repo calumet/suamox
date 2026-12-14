@@ -40,6 +40,25 @@ test.describe("useBlocker", () => {
     await expect(page.getByRole("dialog")).toHaveCount(0);
   });
 
+  test("sin Navigation API retiene los enlaces y deja pasar el botón Atrás", async ({ page }) => {
+    await page.addInitScript(() => {
+      delete (window as { navigation?: unknown }).navigation;
+    });
+    await open(page);
+    await page.getByRole("link", { name: "Paso 2" }).click();
+    await expect(page).toHaveURL(/\?paso=2$/);
+    await page.getByLabel("Cambios sin guardar").check();
+
+    await page.getByRole("link", { name: "Ir a Counter" }).click();
+    await expect(page.getByRole("dialog")).toContainText("Salir a /counter");
+    await page.getByRole("button", { name: "Seguir editando" }).click();
+
+    // Sin la posicion real un `history.go()` podria sacar de la aplicacion
+    await page.goBack();
+    await expect(page).toHaveURL(/\/bloqueo$/);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
+
   test("deshace un salto atrás que cruza un ancla y lo rehace al descartar", async ({ page }) => {
     await open(page);
     await page.getByRole("link", { name: "Seccion" }).click();
