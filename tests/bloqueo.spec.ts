@@ -24,6 +24,22 @@ test.describe("useBlocker", () => {
     await expect(page.locator("h1")).toContainText("Counter");
   });
 
+  test("retiene el botón Atrás aunque un ancla haya reemplazado la entrada", async ({ page }) => {
+    await open(page);
+    await page.getByRole("link", { name: "Paso 2" }).click();
+    await expect(page).toHaveURL(/\?paso=2$/);
+    await page.evaluate(() => window.location.replace("#seccion"));
+    await page.getByLabel("Cambios sin guardar").check();
+
+    await page.goBack();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page).toHaveURL(/\?paso=2#seccion$/);
+
+    await page.getByRole("button", { name: "Descartar" }).click();
+    await expect(page).toHaveURL(/\/bloqueo$/);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
+
   test("deshace un salto atrás que cruza un ancla y lo rehace al descartar", async ({ page }) => {
     await open(page);
     await page.getByRole("link", { name: "Seccion" }).click();

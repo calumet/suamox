@@ -166,9 +166,46 @@ describe("useBlocker", () => {
 
   // happy-dom no crea entradas al pulsar un ancla; Chromium las crea con `state: null` y `popstate`
   const clickAnchor = (hash: string) => {
+    const anchor = document.createElement("a");
+    anchor.href = hash;
+    // Despues del router, que escucha en `document`: la entrada se crea a mano
+    window.addEventListener("click", (event) => event.preventDefault(), { once: true });
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
     window.history.pushState(null, "", hash);
     window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
   };
+
+  it("un popstate ajeno cancela la espera de la vuelta y su proceed()", async () => {
+    await act(async () => router!.navigate("/a"));
+    await act(async () => router!.navigate("/b"));
+    await mount(createElement(Editor, { when: true }));
+    // La vuelta se pierde, como en Chromium con dos Atrás seguidos
+    const go = vi.spyOn(window.history, "go").mockImplementation(() => {});
+
+    await act(async () => window.history.back());
+    await act(async () => blocker.proceed());
+    go.mockRestore();
+
+    await act(async () => window.history.back());
+    // Se vuelve a preguntar y el `proceed()` viejo no se ejecuta con la vuelta nueva
+    expect(path()).toBe("/b");
+    expect(text()).toBe("pagina /b");
+    expect(blocker.state).toBe("blocked");
+    expect(blocker.to?.pathname).toBe("/");
+  });
+
+  it("un replaceState ajeno antes de un ancla no descuadra las posiciones", async () => {
+    window.history.replaceState(window.history.state, "", "/?q=a");
+    await act(async () => clickAnchor("#s"));
+    await act(async () => router!.navigate("/a"));
+    await mount(createElement(Editor, { when: true }));
+
+    await act(async () => window.history.back());
+    expect(path()).toBe("/a");
+    expect(blocker.to?.hash).toBe("#s");
+  });
 
   it("cuenta las anclas al saltar varias entradas", async () => {
     await act(async () => router!.navigate("/a"));

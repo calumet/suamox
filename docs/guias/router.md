@@ -103,7 +103,7 @@ function Ficha() {
 }
 ```
 
-`useBlocker(shouldBlock)` acepta un booleano o una función `({ from, to }) => boolean`, donde `from` y `to` son `URL`. Con la función se puede dejar pasar, por ejemplo, un cambio de `?pestana=`. Siempre se lee el valor del último render.
+`useBlocker(shouldBlock)` acepta un booleano o una función `({ from, to }) => boolean`, donde `from` y `to` son `URL`. Con la función se puede dejar pasar, por ejemplo, un cambio de `?pestana=`. Se lee el valor del último render confirmado: se actualiza en un efecto, así que un `reset()` del formulario seguido de navegar en el mismo evento todavía retiene. Para eso está `proceed()`.
 
 Devuelve:
 
@@ -121,12 +121,12 @@ Qué no retiene:
 
 - Un cambio de solo el ancla (`#seccion`): no se sale de la página.
 - Las cargas completas: recargar, cerrar la pestaña, otro origen, una URL del mismo origen sin ruta propia, una ruta `prerender` o de `/api`. Eso es de `beforeunload`; la `SaveBar` de Elise lo cubre con `retain`.
-- Atrás o adelante hacia una entrada que no creó el router ni el navegador con un ancla, como la de un `history.pushState()` propio: sin su posición no se sabe cuánto deshacer.
+- Solo en navegadores sin [Navigation API](https://developer.mozilla.org/en-US/docs/Web/API/Navigation_API) (Safari antes de 26.2, Firefox antes de 147): atrás o adelante hacia una entrada cuya posición no conoce el router, como la de un `history.pushState()` propio, la de un `location.replace("#...")` o la de un ancla pulsada antes de hidratar. Con la Navigation API el router lee la posición real de cada entrada y no tiene esta limitación.
 - Las redirecciones de un loader, que siguen a una navegación ya aceptada, y `revalidate()`.
 
 Si hay varios `useBlocker()` montados, se preguntan en el orden en que se registraron sus efectos y el primero que dice que sí se queda con la navegación; a los demás no se les pregunta. Ese orden es el de React: un hijo antes que su padre, y el que se vuelve a montar pasa al final. No cuentes con él: si dos piezas pueden retener a la vez, que cada una pinte su diálogo solo cuando le toque.
 
-El router guarda la posición de cada entrada en `history.state` (`suamoxIndex`). Si tu código llama a `history.replaceState()`, conserva ese campo.
+Para los navegadores sin Navigation API, el router guarda la posición de cada entrada en `history.state` (`suamoxIndex`). Si tu código llama a `history.replaceState()`, conserva ese campo.
 
 ## Opt-out por enlace
 

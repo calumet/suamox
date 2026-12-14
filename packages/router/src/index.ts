@@ -244,6 +244,16 @@ const findBlocker = (from: URL, to: URL): BlockerEntry | undefined => {
 /** Cada entrada que crea el router lleva su posicion, para deshacer un atras bloqueado. */
 const HISTORY_INDEX = "suamoxIndex";
 
+/**
+ * La posicion real de la entrada, con la Navigation API. Sin ella vale `suamoxIndex`, que
+ * no ve las entradas que el router no creo ni las anclas que no paso por su `popstate`.
+ */
+const navigationIndex = (): number | null => {
+  const { navigation } = window as { navigation?: { currentEntry: { index: number } | null } };
+  const index = navigation?.currentEntry?.index;
+  return typeof index === "number" && index >= 0 ? index : null;
+};
+
 const readHistoryIndex = (state: unknown): number | null => {
   const value = (state as Record<string, unknown> | null)?.[HISTORY_INDEX];
   return typeof value === "number" ? value : null;
@@ -355,10 +365,10 @@ export async function startRouter(options: RouterOptions): Promise<RouterInstanc
 
   // Una recarga conserva el `history.state`, y con el la posicion de la entrada
   const initialState: unknown = window.history.state;
-  let historyIndex = readHistoryIndex(initialState) ?? 0;
+  let historyIndex = navigationIndex() ?? readHistoryIndex(initialState) ?? 0;
   if (readHistoryIndex(initialState) === null) {
     const previous = initialState && typeof initialState === "object" ? initialState : {};
-    window.history.replaceState({ ...previous, [HISTORY_INDEX]: 0 }, "");
+    window.history.replaceState({ ...previous, [HISTORY_INDEX]: historyIndex }, "");
   }
   // La URL que se ve: al llegar `popstate` `location` ya muestra el destino
   let currentHref = window.location.href;
@@ -607,6 +617,10 @@ export async function startRouter(options: RouterOptions): Promise<RouterInstanc
       return;
     }
 
+    // Un `history.replaceState()` ajeno pudo cambiar la URL sin que el router se enterara
+    if (restoringTo === null) {
+      currentHref = window.location.href;
+    }
     const blocker = force ? undefined : findBlocker(new URL(currentHref), url);
     if (blocker) {
       blocker.block(url, () => void navigateTo(url.href, options, true));
@@ -619,6 +633,7 @@ export async function startRouter(options: RouterOptions): Promise<RouterInstanc
     } else {
       historyIndex += 1;
       window.history.pushState({ [HISTORY_INDEX]: historyIndex }, "", nextUrl);
+      historyIndex = navigationIndex() ?? historyIndex;
     }
     currentHref = window.location.href;
 
@@ -686,7 +701,14 @@ export async function startRouter(options: RouterOptions): Promise<RouterInstanc
     }
 
     const url = new URL(href, window.location.href);
-    if (isSameDocumentHash(url) || !isClientNavigable(url)) {
+    if (isSameDocumentHash(url)) {
+      // El ancla la sigue el navegador; su `popstate` compara con la URL de justo antes
+      if (restoringTo === null) {
+        currentHref = window.location.href;
+      }
+      return;
+    }
+    if (!isClientNavigable(url)) {
       return;
     }
 
@@ -715,12 +737,12 @@ export async function startRouter(options: RouterOptions): Promise<RouterInstanc
   };
 
   const onPopState = (event: PopStateEvent): void => {
-    let index = readHistoryIndex(event.state);
+    let index = navigationIndex() ?? readHistoryIndex(event.state);
     const from = new URL(currentHref);
     const to = new URL(window.location.href);
 
-    // Un ancla la crea el navegador sin estado: se sella aqui, en su primer `popstate`,
-    // para que los saltos que la cruzan cuenten bien
+    // Sin Navigation API, un ancla la crea el navegador sin estado: se sella aqui, en su
+    // primer `popstate`, para que los saltos que la cruzan cuenten bien
     if (index === null && to.pathname === from.pathname && to.search === from.search) {
       index = to.href === from.href ? historyIndex : historyIndex + 1;
       const previous = event.state && typeof event.state === "object" ? event.state : {};
