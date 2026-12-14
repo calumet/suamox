@@ -23,6 +23,7 @@ if (localStorage.getItem("tema") === "oscuro") {
 - Sigue las redirecciones del servidor: si el destino es una ruta del cliente navega sin recargar y reemplaza la entrada del historial; si no (ruta SSG, API u otro origen), hace una carga completa.
 - Renderiza/hidrata la página sin recarga completa.
 - Soporta prefetch en hover/focus/touch (activado por defecto).
+- Deja retener la navegación con `useBlocker()`, por ejemplo con cambios sin guardar.
 
 ## API principal
 
@@ -77,6 +78,53 @@ async function guardar(body: FormData) {
 La promesa resuelve cuando la pantalla ya tiene los datos nuevos, así que sirve para pintar un estado de pendiente. Si un loader falla, la promesa rechaza y los datos anteriores se quedan en pantalla.
 
 No toca la URL ni el historial y no hace scroll. El smart refetch de layouts (`stableLayouts`) no aplica: los loaders de los layouts se re-ejecutan también.
+
+## Bloquear la navegación
+
+`useBlocker()` retiene la navegación interna mientras haya algo que perder, por ejemplo un formulario con cambios sin guardar. El diálogo lo pones tú:
+
+```tsx
+import { useBlocker } from "@calumet/suamox-router";
+
+function Ficha() {
+  const { formState, reset } = useForm();
+  const blocker = useBlocker(formState.isDirty);
+
+  return (
+    <SaveBarDiscardDialog
+      open={blocker.state === "blocked"}
+      onCancel={blocker.reset}
+      onDiscard={() => {
+        reset();
+        blocker.proceed();
+      }}
+    />
+  );
+}
+```
+
+`useBlocker(shouldBlock)` acepta un booleano o una función `({ from, to }) => boolean`, donde `from` y `to` son `URL`. Con la función se puede dejar pasar, por ejemplo, un cambio de `?pestana=`. Se lee el valor del último render confirmado: se actualiza en un efecto, así que un `reset()` del formulario seguido de navegar en el mismo evento todavía retiene. Para eso está `proceed()`.
+
+Devuelve:
+
+- `state`: `"unblocked"` o `"blocked"`.
+- `to`: la `URL` retenida, o `null`.
+- `proceed()`: sigue a `to` sin volver a preguntar.
+- `reset()`: se queda en la pantalla actual.
+
+Qué retiene:
+
+- Los enlaces que intercepta el router y `router.navigate()`. La promesa de `navigate()` resuelve sin navegar.
+- Atrás y adelante dentro del mismo documento, también los saltos de varias entradas del menú del botón Atrás. Cuando llega `popstate` la URL ya cambió, así que el router la devuelve con `history.go()` y `proceed()` la vuelve a llevar al destino. Para eso lee la posición de cada entrada con la [Navigation API](https://developer.mozilla.org/en-US/docs/Web/API/Navigation_API) (Chrome 102, Firefox 147, Safari 26.2). Sin ella no retiene atrás ni adelante: un `history.go()` con la posición adivinada podría sacar al usuario de la aplicación.
+
+Qué no retiene:
+
+- Un cambio de solo el ancla (`#seccion`): no se sale de la página.
+- Las cargas completas: recargar, cerrar la pestaña, otro origen, una URL del mismo origen sin ruta propia o de `/api`, y atrás o adelante hacia otro documento, como la página de la que se llegó a la aplicación. Eso es de `beforeunload`; la `SaveBar` de Elise lo cubre con `retain`.
+- Una ruta `prerender` es carga completa solo si el router ya cargó su módulo (por ejemplo, con el prefetch al pasar el puntero). Si no, la navega como cualquier otra y sí la retiene.
+- Las redirecciones de un loader, que siguen a una navegación ya aceptada, y `revalidate()`.
+
+Si hay varios `useBlocker()` montados, se preguntan en el orden en que se registraron sus efectos y el primero que dice que sí se queda con la navegación; a los demás no se les pregunta. Ese orden es el de React: un hijo antes que su padre, y el que se vuelve a montar pasa al final. Si una navegación nueva la retiene otro, el anterior vuelve a `"unblocked"`: solo un diálogo queda abierto.
 
 ## Opt-out por enlace
 
