@@ -75,13 +75,32 @@ Qué hace cada script:
 - `build:ssg`: ejecuta solo SSG (requiere build previo).
 - `preview`: arranca en modo producción (`NODE_ENV=production`).
 
+`dev` y `preview` aceptan `--port <n>`. El puerto sale, en ese orden, de `--port`, de `PORT`, del `server.port` de `vite.config.ts` y, si ninguno lo define, del que fije `server.ts` (3000 en la plantilla). Así, varias apps de un monorepo se levantan en paralelo con un puerto por app sin duplicarlo fuera de su config. En desarrollo el HMR viaja por ese mismo puerto: no hace falta fijar `server.hmr.port`, y dos apps no chocan entre sí. Si la app define su propio `server.hmr` con `port` o `server`, o lo apaga, eso manda.
+
 ### Variables de entorno
 
 Todos los comandos cargan el `.env` de la aplicación en `process.env` antes de arrancar, así que el servidor, el build y el SSG ven lo mismo. Lo resuelve `loadEnv` de Vite: `.env`, `.env.local`, `.env.[modo]` y `.env.[modo].local`, con modo `development` en `dev` y `production` en los demás.
 
 - Lo que ya trae el entorno manda sobre el archivo: en un despliegue un `.env` olvidado no pisa las variables del sistema.
 - Se busca en el `envDir` de `vite.config.ts` (por defecto, la raíz de la app). En un monorepo con el `.env` en la raíz, `envDir: "../.."`.
+- La carga es en cascada: primero el `.env` de la propia app y después el del `envDir` compartido, así que ante una misma clave manda la de la app.
 - Sin prefijo: llega todo, no solo `VITE_*`. Lo que va al cliente sigue siendo solo lo que expone `import.meta.env`.
+
+En un monorepo que comparte un solo `.env` entre apps con contratos distintos, una app puede declarar qué claves no quiere cargar en la sección `suamox` de su `vite.config.ts`:
+
+```ts
+export default defineConfig({
+  envDir: "../..",
+  suamox: {
+    env: {
+      // No cargar las del portal por escuela ni las del legado
+      exclude: ["COMA_ESCUELA_HOST", "COMA_LEGADO_*"],
+    },
+  },
+});
+```
+
+Los patrones aceptan `*` como comodín. La exclusión solo filtra los archivos: una clave que ya trae el entorno llega igual.
 
 ## 5) Flujo recomendado
 
