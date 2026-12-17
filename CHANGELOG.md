@@ -2,11 +2,16 @@
 
 ## 0.28.0 (2026-12-17)
 
+### Breaking Changes
+
+- **La CLI solo carga el `.env` de la carpeta de la app.** Hasta ahora cargaba el del `envDir` de Vite, así que un monorepo con un `.env` compartido en la raíz se lo volcaba entero a cada app, incluidas las claves de las demás. Como en Next, cada aplicación lleva su propio `.env`, y lo compartido llega por el entorno del proceso.
+  - **Impacto:** una app que apuntaba `envDir` a la raíz del monorepo deja de recibir esas variables en `process.env` (las que Vite expone al cliente con `import.meta.env` no cambian: eso lo sigue rigiendo `envDir`).
+  - **Migración:** mueve las variables de cada app a su propio `.env`, o expórtalas en el entorno (shell, CI, gestor de secretos). `envDir: false` sigue apagando la carga.
+
 ### Features
 
 - **Varias apps del mismo monorepo pueden correr en desarrollo a la vez.** El adaptador de Hono engancha el WebSocket de HMR al servidor HTTP de cada app, así que el HMR viaja por el puerto de la app (`3000`, `3001`, …) en vez de abrir el puerto fijo `24678` de Vite, donde la segunda app chocaba. Ya no hace falta derivar un `server.hmr.port` por app en `vite.config.ts`; si la app define el suyo (con `port` o `server`) o apaga el HMR, eso se respeta.
 - **`suamox dev` y `suamox preview` aceptan `--port <n>`.** El puerto sale, en ese orden, de `--port`, de `PORT`, del `server.port` de `vite.config.ts` y del valor por defecto de `server.ts`. Una app puede fijar su puerto en su config de Vite sin mutar `process.env.PORT` como efecto secundario ni duplicarlo en `server.ts`.
-- **La carga del `.env` es en cascada y se puede filtrar.** La CLI carga primero el `.env` de la propia app y después el del `envDir` compartido, con precedencia para la app. Una app puede declarar `suamox.env.exclude` en su `vite.config.ts` (nombres exactos o globs como `COMA_LEGADO_*`) para no cargar las claves de otra app del monorepo; la exclusión solo filtra los archivos, nunca el entorno que ya trae el proceso.
 
 ### Correcciones
 
@@ -14,16 +19,15 @@
 
 ### Packages
 
-| Paquete                             | Version anterior | Nueva version |
-| ----------------------------------- | ---------------- | ------------- |
-| `@calumet/suamox`                   | 0.13.0           | 0.14.0        |
-| `@calumet/suamox-cli`               | 0.4.2            | 0.5.0         |
-| `@calumet/suamox-create-app`        | 0.5.10           | 0.5.11        |
-| `@calumet/suamox-hono-adapter`      | 0.14.0           | 0.15.0        |
-| `@calumet/suamox-router`            | 0.15.0           | 0.15.1        |
-| `@calumet/suamox-vite-plugin-pages` | 0.18.0           | 0.19.0        |
+| Paquete                        | Version anterior | Nueva version |
+| ------------------------------ | ---------------- | ------------- |
+| `@calumet/suamox`              | 0.13.0           | 0.14.0        |
+| `@calumet/suamox-cli`          | 0.4.2            | 0.5.0         |
+| `@calumet/suamox-create-app`   | 0.5.10           | 0.5.11        |
+| `@calumet/suamox-hono-adapter` | 0.14.0           | 0.15.0        |
+| `@calumet/suamox-router`       | 0.15.0           | 0.15.1        |
 
-`@calumet/suamox-router` se republica sin cambios para que su peer acepte `@calumet/suamox` 0.14. `@calumet/suamox-vite-plugin-pages` suma el tipo de la sección `suamox` de `vite.config.ts`.
+`@calumet/suamox-router` se republica sin cambios para que su peer acepte `@calumet/suamox` 0.14.
 
 ## 0.27.0 (2026-12-14)
 

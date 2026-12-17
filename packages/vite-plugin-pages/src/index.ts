@@ -21,27 +21,6 @@ import { stripServerExports } from "./strip-server-exports.js";
 import type { ApiRouteRecord, RouteRecord } from "./types.js";
 import { findServerLeaks, formatLeakError, type ChunkModules } from "./validator.js";
 
-/**
- * La seccion `suamox` de `vite.config.ts`. No la lee Vite: la lee la CLI antes
- * de arrancar, al cargar el `.env`. Vive aqui porque este paquete es el que
- * toda app importa en su config, y asi el tipo llega sin instalar nada mas.
- */
-declare module "vite" {
-  interface UserConfig {
-    suamox?: {
-      env?: {
-        /**
-         * Claves que la CLI no carga desde los archivos `.env`, para un
-         * monorepo que comparte uno solo entre apps con contratos distintos.
-         * Acepta globs con `*` (`COMA_LEGADO_*`). Lo que ya trae el entorno
-         * nunca se excluye: esto solo filtra los archivos.
-         */
-        exclude?: string[];
-      };
-    };
-  }
-}
-
 export interface SuamoxPagesOptions {
   pagesDir?: string;
   extensions?: string[];
