@@ -45,6 +45,25 @@ const CLIENT_ROUTE_QUERY = "__suamox-client-route";
  */
 const DEV_CLIENT_ENTRY_URL = "/@id/__x00__virtual:pages/client-entry";
 
+/**
+ * El path que recibe `vite.transformIndexHtml`. Vite lo decodifica para
+ * nombrar el archivo HTML, y ante un `%` que no es UTF-8 valido lanza
+ * `URIError`: una URL que no casa con ninguna ruta responderia 500 en
+ * desarrollo en vez de su 404. Como el HTML aqui lo genera el runtime, el
+ * nombre es solo una pista para los hooks; ante una ruta indecodificable
+ * vale la raiz.
+ */
+export function indexHtmlPath(pathname: string): string {
+  try {
+    // El resultado importa: sin usarlo, el bundler descarta la llamada y el
+    // catch nunca llega a correr en el dist
+    const decoded = decodeURIComponent(pathname);
+    return decoded === "" ? "/" : pathname;
+  } catch {
+    return "/";
+  }
+}
+
 /** El HTML basico de un 500 no es ninguna ruta: hidratarlo pintaria encima la que casó */
 const shouldHydrate = (result: RenderResult): boolean =>
   result.status < 500 || result.errorPage === true;
@@ -113,6 +132,36 @@ export interface ProdHandlerOptions extends HonoAdapterOptions {
   staticDir?: string;
   base?: string;
   proxy?: ProxyConfig;
+}
+
+/** Lo que una app puede haber puesto en `server.hmr` de su `vite.config.ts` */
+export type UserHmrConfig =
+  | boolean
+  | { port?: number; server?: unknown; [key: string]: unknown }
+  | undefined;
+
+/**
+ * El `hmr` que el adaptador pasa a Vite en desarrollo, o `undefined` si no debe
+ * tocar el de la app.
+ *
+ * Sin `hmr.server`, Vite abre su propio WebSocket en el puerto fijo `24678`, y
+ * dos apps del mismo monorepo no pueden convivir en local. Con el servidor HTTP
+ * de la app, el HMR viaja por su mismo puerto (`3000`, `3001`, …) y no hay
+ * colision. Pero si la app ya fijo un `hmr.port` o un `hmr.server` propios, o
+ * apago el HMR, eso manda: sobrescribirlo dejaria al cliente buscando el
+ * WebSocket donde ya no esta.
+ */
+export function devHmrConfig(
+  userHmr: UserHmrConfig,
+  server: import("node:http").Server,
+): Record<string, unknown> | undefined {
+  if (userHmr === false) {
+    return undefined;
+  }
+  if (typeof userHmr === "object" && (userHmr.port !== undefined || userHmr.server !== undefined)) {
+    return undefined;
+  }
+  return { ...(typeof userHmr === "object" ? userHmr : {}), server };
 }
 
 const toFetchHeaders = (headers: IncomingHttpHeaders): Headers => {
@@ -640,18 +689,30 @@ export async function createServer(options: CreateServerOptions): Promise<void> 
     }
   } else {
     // Modo desarrollo: integrar middleware de Vite
-    const { createServer: createViteServer } = await import("vite");
+    const { createServer: createViteServer, loadConfigFromFile } = await import("vite");
     const { createServer: createNodeServer } = await import("node:http");
 
+    // El servidor HTTP nace antes que el de Vite para poder prestarle el puerto
+    // al HMR (ver `devHmrConfig`): el listener se adjunta despues, cuando Vite
+    // ya existe. Leer la config aqui es tambien lo que hace la CLI con el `.env`
+    const server = createNodeServer();
+    const loadedConfig = await loadConfigFromFile(
+      { command: "serve", mode: "development" },
+      undefined,
+      process.cwd(),
+      "silent",
+    );
+    const hmr = devHmrConfig(loadedConfig?.config?.server?.hmr as UserHmrConfig, server);
+
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, ...(hmr ? { hmr } : {}) },
       appType: "custom",
     });
 
     const app = createDevHandler({ vite, ...adapterOptions });
 
-    // Crear servidor HTTP que use middleware de Vite y Hono
-    const server = createNodeServer((req, res) => {
+    // El servidor HTTP usa el middleware de Vite y, si no lo maneja, Hono
+    server.on("request", (req, res) => {
       // Intentar primero el middleware de Vite
       vite.middlewares(req, res, async () => {
         // Si Vite no lo maneja, usar Hono
@@ -1053,7 +1114,7 @@ export function createDevHandler(options: DevHandlerOptions): Hono {
           // `transformIndexHtml`, porque el pase del nonce tiene que alcanzar
           // antes al preambulo que inyecta Vite
           const template = await vite.transformIndexHtml(
-            url.pathname,
+            indexHtmlPath(url.pathname),
             generateHTML({
               html: rootHtml(result),
               head: result.head,

@@ -65,6 +65,26 @@ describe("renderPage", () => {
     expect(result.html).toContain("Custom 404");
   });
 
+  it("should render the 404 page for a URL with invalid encoding, without running its loader", async () => {
+    const loader = vi.fn(() => Promise.resolve({ ok: true }));
+    const NotFoundPage = () => createElement("div", null, "Custom 404");
+    const routes: RouteRecord[] = [
+      createMockRoute({ path: "/foo/:slug/bar", params: ["slug"], loader }),
+      createMockRoute({ path: "/404", component: NotFoundPage }),
+    ];
+    const request = createMockRequest("http://localhost:3000/foo/Ca%F1o/bar");
+
+    const result = await renderPage({
+      pathname: "/foo/Ca%F1o/bar",
+      request,
+      routes,
+    });
+
+    expect(result.status).toBe(404);
+    expect(result.html).toContain("Custom 404");
+    expect(loader).not.toHaveBeenCalled();
+  });
+
   it("should return 200 for matching static route", async () => {
     const routes: RouteRecord[] = [createMockRoute({ path: "/about" })];
     const request = createMockRequest("http://localhost:3000/about");

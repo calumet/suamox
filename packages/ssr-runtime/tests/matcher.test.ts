@@ -193,6 +193,44 @@ describe("matchRoute", () => {
     });
   });
 
+  describe("percent encoding", () => {
+    it("should decode valid UTF-8 segments before matching", () => {
+      const routes = [createMockRoute({ path: "/foo/:slug/bar", params: ["slug"] })];
+
+      const match = matchRoute(routes, "/foo/Ca%C3%B1o/bar");
+
+      expect(match?.params).toEqual({ slug: "Caño" });
+    });
+
+    it("should not match a dynamic route when a segment is not valid UTF-8", () => {
+      const routes = [createMockRoute({ path: "/foo/:slug/bar", params: ["slug"] })];
+
+      // `%F1` es la ñ en latin-1: no es UTF-8 valido y no puede ser un parametro
+      expect(matchRoute(routes, "/foo/Ca%F1o/bar")).toBeNull();
+    });
+
+    it("should not match a catch-all when a segment is not valid UTF-8", () => {
+      const routes = [createMockRoute({ path: "/docs/*", isCatchAll: true, params: ["path"] })];
+
+      expect(matchRoute(routes, "/docs/Ca%F1o")).toBeNull();
+    });
+
+    it("should not match when a segment has a malformed percent escape", () => {
+      const routes = [createMockRoute({ path: "/foo/:slug/bar", params: ["slug"] })];
+
+      expect(matchRoute(routes, "/foo/%zz/bar")).toBeNull();
+      expect(matchRoute(routes, "/foo/%/bar")).toBeNull();
+    });
+
+    it("should keep an encoded slash inside its segment", () => {
+      const routes = [createMockRoute({ path: "/blog/:slug", params: ["slug"] })];
+
+      const match = matchRoute(routes, "/blog/a%2Fb");
+
+      expect(match?.params).toEqual({ slug: "a/b" });
+    });
+  });
+
   describe("route priority", () => {
     it("should match first route in order", () => {
       const routes = [

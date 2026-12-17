@@ -4,7 +4,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { runSsg } from "@calumet/suamox/ssg";
-import { loadConfigFromFile, loadEnv } from "vite";
+
+import { parsePortFlag } from "./args.js";
+import { loadAppEnv } from "./env.js";
 
 const pnpmCmd = "pnpm";
 
@@ -19,12 +21,15 @@ const usage = `
 suamox <command>
 
 Commands:
-  dev       Run dev server (tsx server.ts)
-  build     Build client + server + SSG
-  ssg       Run SSG only
-  preview   Run production server (NODE_ENV=production)
-  version   Print CLI version
-  help      Show this help
+  dev [--port <n>]       Run dev server (tsx server.ts)
+  build                  Build client + server + SSG
+  ssg                    Run SSG only
+  preview [--port <n>]   Run production server (NODE_ENV=production)
+  version                Print CLI version
+  help                   Show this help
+
+Port precedence for dev/preview: --port, then PORT, then server.port
+in vite.config.ts, then whatever server.ts defaults to.
 `;
 
 const run = async (command: string, args: string[], options: { env?: NodeJS.ProcessEnv } = {}) => {
@@ -62,28 +67,37 @@ const runTsx = async (args: string[], env?: NodeJS.ProcessEnv) => {
   await run(pnpmCmd, ["exec", "tsx", ...args], { env });
 };
 
-// En este proceso porque `runSsg` corre aqui; el entorno manda sobre el archivo.
-const loadAppEnv = async (command: "serve" | "build", mode: string): Promise<void> => {
-  const root = process.cwd();
-  const loaded = await loadConfigFromFile({ command, mode }, undefined, root, "silent");
-  const config = loaded?.config ?? {};
-  if (config.envDir === false) {
-    return;
-  }
-  const envDir = resolve(root, config.root ?? "", config.envDir ?? "");
-  for (const [key, value] of Object.entries(loadEnv(mode, envDir, ""))) {
-    process.env[key] ??= value;
-  }
-};
-
 const main = async () => {
   const args = process.argv.slice(2);
   const command = args[0] ?? "help";
+  const root = process.cwd();
+
+  let portFlag: number | undefined;
+  if (command === "dev" || command === "preview") {
+    try {
+      portFlag = parsePortFlag(args.slice(1)).port;
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exit(1);
+    }
+  }
 
   if (command === "dev") {
-    await loadAppEnv("serve", "development");
+    await loadAppEnv({
+      root,
+      command: "serve",
+      mode: "development",
+      portFlag,
+      useConfigPort: true,
+    });
   } else if (command === "build" || command === "preview" || command === "ssg") {
-    await loadAppEnv(command === "build" ? "build" : "serve", "production");
+    await loadAppEnv({
+      root,
+      command: command === "build" ? "build" : "serve",
+      mode: "production",
+      portFlag: command === "preview" ? portFlag : undefined,
+      useConfigPort: command === "preview",
+    });
   }
 
   switch (command) {
