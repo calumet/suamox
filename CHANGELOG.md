@@ -6,7 +6,7 @@
 
 - **La CLI solo carga el `.env` de la carpeta de la app.** Hasta ahora cargaba el del `envDir` de Vite, así que un monorepo con un `.env` compartido en la raíz se lo volcaba entero a cada app, incluidas las claves de las demás. Como en Next, cada aplicación lleva su propio `.env`, y lo compartido llega por el entorno del proceso.
   - **Impacto:** una app que apuntaba `envDir` a la raíz del monorepo deja de recibir esas variables en `process.env` (las que Vite expone al cliente con `import.meta.env` no cambian: eso lo sigue rigiendo `envDir`).
-  - **Migración:** mueve las variables de cada app a su propio `.env`, o expórtalas en el entorno (shell, CI, gestor de secretos). `envDir: false` sigue apagando la carga.
+  - **Migración:** mueve las variables de cada app a su propio `.env`, o expórtalas en el entorno (shell, CI, gestor de secretos). `envDir: false` sigue apagando la carga. Quita también el `envDir` que apuntaba a la raíz del monorepo: Vite lo sigue usando para `import.meta.env`, y dejarlo crea dos fuentes de verdad, el cliente leyendo la raíz y el servidor la carpeta de la app.
 
 ### Features
 
