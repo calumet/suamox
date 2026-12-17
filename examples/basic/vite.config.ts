@@ -14,9 +14,6 @@ export default defineConfig({
     outDir: "dist/client",
     manifest: true,
   },
-  server: {
-    // En middleware mode el ws de HMR usa 24678 fijo, y dos dev servers de Vite
-    // no pueden convivir. Derivarlo del puerto deja correr la suite igual.
-    hmr: { port: Number(process.env.PORT ?? 3000) + 20000 },
-  },
+  // Sin `server.hmr`: el adaptador engancha el WebSocket de HMR al puerto de
+  // la app, asi que dos apps en paralelo no chocan en un puerto fijo.
 });

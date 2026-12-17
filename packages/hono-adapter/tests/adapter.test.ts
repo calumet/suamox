@@ -43,7 +43,13 @@ vi.mock("@calumet/suamox/server", async (importOriginal) => {
 
 import { getActionContext } from "@calumet/suamox/server";
 
-import { createDevHandler, createHonoApp, createProdHandler } from "../src/index";
+import {
+  createDevHandler,
+  createHonoApp,
+  createProdHandler,
+  devHmrConfig,
+  indexHtmlPath,
+} from "../src/index";
 
 const runtimeModule = {
   renderPage: mocks.renderPage,
@@ -78,6 +84,44 @@ describe("createHonoApp", () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ status: "ok" });
+  });
+});
+
+describe("devHmrConfig", () => {
+  const fakeServer = { fake: true } as never;
+
+  it("attaches HMR to the app server when the app did not configure it", () => {
+    expect(devHmrConfig(undefined, fakeServer)).toEqual({ server: fakeServer });
+    expect(devHmrConfig(true, fakeServer)).toEqual({ server: fakeServer });
+  });
+
+  it("keeps other HMR options the app set", () => {
+    expect(devHmrConfig({ overlay: false }, fakeServer)).toEqual({
+      overlay: false,
+      server: fakeServer,
+    });
+  });
+
+  it("respects an explicit HMR port or server from the app", () => {
+    expect(devHmrConfig({ port: 25000 }, fakeServer)).toBeUndefined();
+    expect(devHmrConfig({ server: fakeServer }, fakeServer)).toBeUndefined();
+  });
+
+  it("does not re-enable HMR the app turned off", () => {
+    expect(devHmrConfig(false, fakeServer)).toBeUndefined();
+  });
+});
+
+describe("indexHtmlPath", () => {
+  it("keeps paths Vite can decode, valid encoding included", () => {
+    expect(indexHtmlPath("/blog/Ca%C3%B1o")).toBe("/blog/Ca%C3%B1o");
+    expect(indexHtmlPath("/about")).toBe("/about");
+  });
+
+  it("falls back to / when the path is not valid UTF-8 encoding", () => {
+    // `transformIndexHtml` decodifica el path y lanzaria con estos dos
+    expect(indexHtmlPath("/blog/Ca%F1o")).toBe("/");
+    expect(indexHtmlPath("/blog/%zz")).toBe("/");
   });
 });
 
@@ -132,6 +176,35 @@ describe("createDevHandler", () => {
     expect(transformIndexHtml).toHaveBeenCalledTimes(1);
     expect(body).toContain("<div>After</div>");
     expect(body).toContain('window.__INITIAL_DATA__ = {"ok":true}');
+  });
+
+  it("answers 404, not 500, for a URL Vite cannot decode", async () => {
+    mocks.renderPage.mockResolvedValue({
+      status: 404,
+      html: "<div>Not found</div>",
+      head: "",
+      initialData: null,
+    });
+
+    const routes: unknown[] = [];
+    // Como el de verdad: decodifica el path para nombrar el archivo y lanza
+    const transformIndexHtml = vi.fn((url: string, html: string) => {
+      decodeURIComponent(url);
+      return Promise.resolve(html);
+    });
+    const vite = {
+      environments: {
+        ssr: { runner: { import: createSsrImport(routes) } },
+        client: { transformRequest: vi.fn((_url: string) => Promise.resolve({ code: "" })) },
+      },
+      transformIndexHtml,
+    } as unknown as ViteDevServer;
+
+    const app = createDevHandler({ vite });
+    const response = await app.request("http://localhost/blog/Ca%F1o");
+
+    expect(response.status).toBe(404);
+    expect(transformIndexHtml).toHaveBeenCalledWith("/", expect.any(String));
   });
 
   it("resolves getStaticPaths props and passes them to renderPage", async () => {
