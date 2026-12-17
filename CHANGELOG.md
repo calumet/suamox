@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.27.0 (2026-12-17)
+## 0.28.0 (2026-12-17)
 
 ### Features
 
@@ -18,12 +18,25 @@
 | ----------------------------------- | ---------------- | ------------- |
 | `@calumet/suamox`                   | 0.13.0           | 0.14.0        |
 | `@calumet/suamox-cli`               | 0.4.2            | 0.5.0         |
-| `@calumet/suamox-create-app`        | 0.5.9            | 0.5.10        |
+| `@calumet/suamox-create-app`        | 0.5.10           | 0.5.11        |
 | `@calumet/suamox-hono-adapter`      | 0.14.0           | 0.15.0        |
-| `@calumet/suamox-router`            | 0.14.0           | 0.15.0        |
+| `@calumet/suamox-router`            | 0.15.0           | 0.15.1        |
 | `@calumet/suamox-vite-plugin-pages` | 0.18.0           | 0.19.0        |
 
 `@calumet/suamox-router` se republica sin cambios para que su peer acepte `@calumet/suamox` 0.14. `@calumet/suamox-vite-plugin-pages` suma el tipo de la sección `suamox` de `vite.config.ts`.
+
+## 0.27.0 (2026-12-14)
+
+### Features
+
+- **`useBlocker()` retiene la navegación interna.** Con un formulario sin guardar, la aplicación puede preguntar antes de salir con su propio diálogo: `useBlocker(shouldBlock)` acepta un booleano o `({ from, to }) => boolean` y devuelve `{ state, to, proceed, reset }`. Retiene los enlaces que intercepta el router y `router.navigate()`. Con la Navigation API (Chrome 102, Firefox 147, Safari 26.2) retiene también atrás y adelante dentro del documento, incluidos los saltos de varias entradas; sin ella los deja pasar. Las cargas completas siguen siendo de `beforeunload`.
+
+### Packages
+
+| Paquete                      | Version anterior | Nueva version |
+| ---------------------------- | ---------------- | ------------- |
+| `@calumet/suamox-create-app` | 0.5.9            | 0.5.10        |
+| `@calumet/suamox-router`     | 0.14.0           | 0.15.0        |
 
 ## 0.26.0 (2026-11-03)
 

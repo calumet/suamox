@@ -11,7 +11,7 @@ import {
   type RouteRecord,
 } from "@calumet/suamox";
 import { HeadProvider } from "@calumet/suamox-head";
-import { createElement } from "react";
+import { createElement, useEffect, useRef, useState } from "react";
 import type { Root } from "react-dom/client";
 
 export interface RouterOptions {
@@ -160,6 +160,131 @@ export function revalidate(): Promise<void> {
   return Promise.resolve();
 }
 
+export interface BlockerNavigation {
+  from: URL;
+  to: URL;
+}
+
+export type BlockerFunction = (navigation: BlockerNavigation) => boolean;
+
+export interface Blocker {
+  state: "unblocked" | "blocked";
+  /** El destino retenido mientras `state` es `"blocked"`. */
+  to: URL | null;
+  /** Sigue al destino sin volver a preguntar. */
+  proceed: () => void;
+  /** Se queda en la pantalla actual. */
+  reset: () => void;
+}
+
+interface BlockerEntry {
+  shouldBlock: BlockerFunction;
+  block: (to: URL, proceed: () => void) => void;
+  release: () => void;
+}
+
+// Del modulo y no del router: quien usa el hook no tiene la instancia de `startRouter()`
+const blockers = new Set<BlockerEntry>();
+// El que tiene la navegacion retenida: una nueva retenida le quita la suya
+let holder: BlockerEntry | null = null;
+
+const hold = (entry: BlockerEntry, to: URL, proceed: () => void): void => {
+  if (holder && holder !== entry) {
+    holder.release();
+  }
+  holder = entry;
+  entry.block(to, proceed);
+};
+
+const noop = (): void => {};
+
+/**
+ * Retiene la navegación interna (enlaces, `navigate()` y, con Navigation API, atrás y
+ * adelante) mientras `shouldBlock` diga que sí. Recargar o cerrar la pestaña es cosa de
+ * `beforeunload`.
+ */
+export function useBlocker(shouldBlock: boolean | BlockerFunction): Blocker {
+  const [pending, setPending] = useState<{ to: URL; proceed: () => void } | null>(null);
+  const latest = useRef(shouldBlock);
+
+  useEffect(() => {
+    latest.current = shouldBlock;
+  });
+
+  const entryRef = useRef<BlockerEntry | null>(null);
+
+  useEffect(() => {
+    const entry: BlockerEntry = {
+      shouldBlock: (navigation) => {
+        const current = latest.current;
+        return typeof current === "function" ? current(navigation) : current;
+      },
+      block: (to, proceed) => setPending({ to, proceed }),
+      release: () => setPending(null),
+    };
+    entryRef.current = entry;
+    blockers.add(entry);
+    return () => {
+      blockers.delete(entry);
+      if (holder === entry) {
+        holder = null;
+      }
+    };
+  }, []);
+
+  if (!pending) {
+    return { state: "unblocked", to: null, proceed: noop, reset: noop };
+  }
+  const settle = (): void => {
+    setPending(null);
+    if (holder === entryRef.current) {
+      holder = null;
+    }
+  };
+  return {
+    state: "blocked",
+    to: pending.to,
+    proceed: () => {
+      settle();
+      pending.proceed();
+    },
+    reset: settle,
+  };
+}
+
+/** El primer bloqueador registrado que retiene esta navegación. */
+const findBlocker = (from: URL, to: URL): BlockerEntry | undefined => {
+  // Misma pagina: no se sale de ella, solo cambia el ancla
+  if (from.pathname === to.pathname && from.search === to.search) {
+    return undefined;
+  }
+  for (const entry of blockers) {
+    if (entry.shouldBlock({ from, to })) {
+      return entry;
+    }
+  }
+  return undefined;
+};
+
+interface NavigationLike {
+  currentEntry: { index: number } | null;
+  entries: () => Array<{ url: string | null }>;
+  addEventListener: (type: "currententrychange", listener: (event: Event) => void) => void;
+  removeEventListener: (type: "currententrychange", listener: (event: Event) => void) => void;
+}
+
+/**
+ * Sin la Navigation API no se sabe donde cae un `popstate`, y un `history.go()` con la
+ * posicion adivinada puede sacar de la aplicacion: atras y adelante no se retienen.
+ */
+const getNavigation = (): NavigationLike | undefined =>
+  (window as { navigation?: NavigationLike }).navigation;
+
+const navigationIndex = (): number | null => {
+  const index = getNavigation()?.currentEntry?.index;
+  return typeof index === "number" && index >= 0 ? index : null;
+};
+
 /** Respuesta de una acción con estado de fallo. `data` es el cuerpo ya leído. */
 export class ActionError extends Error {
   readonly status: number;
@@ -263,6 +388,24 @@ export async function startRouter(options: RouterOptions): Promise<RouterInstanc
   // `/es/correos` de `/en/correos`, que comparten layout
   let currentParams: Record<string, string> = {};
   let currentSearch = "";
+
+  // La posicion de la entrada que muestra la pantalla; `null` sin Navigation API
+  let historyIndex = navigationIndex();
+  // La URL que se ve: al llegar `popstate` `location` ya muestra el destino
+  let currentHref = window.location.href;
+  // Un `pushState()`, un ancla o un `location.replace()` de cualquiera mueven la posicion
+  const onCurrentEntryChange = (event: Event): void => {
+    if ((event as Event & { navigationType?: string }).navigationType !== "traverse") {
+      historyIndex = navigationIndex();
+      currentHref = window.location.href;
+    }
+  };
+  getNavigation()?.addEventListener("currententrychange", onCurrentEntryChange);
+  // El `history.go()` con que se deshace un atras bloqueado, a que posicion vuelve
+  let restoringTo: number | null = null;
+  let afterRestore: (() => void) | null = null;
+  // La posicion a la que lleva `proceed()`: ese `popstate` ya esta aceptado
+  let proceedingTo: number | null = null;
 
   const isClientNavigable = (target: URL): boolean => {
     if (target.origin !== window.location.origin) {
@@ -440,6 +583,7 @@ export async function startRouter(options: RouterOptions): Promise<RouterInstanc
         }
         const nextUrl = `${redirectTo.pathname}${redirectTo.search}${redirectTo.hash}`;
         window.history.replaceState({}, "", nextUrl);
+        currentHref = window.location.href;
         return renderLocation(redirectTo, { scroll, redirects: redirects + 1 });
       }
       window.location.assign(redirectTo.toString());
@@ -485,7 +629,11 @@ export async function startRouter(options: RouterOptions): Promise<RouterInstanc
     }
   };
 
-  const navigate = async (to: string, options?: NavigateOptions): Promise<void> => {
+  const navigateTo = async (
+    to: string,
+    options: NavigateOptions | undefined,
+    force: boolean,
+  ): Promise<void> => {
     const url = new URL(to, origin);
 
     if (!isClientNavigable(url)) {
@@ -493,7 +641,18 @@ export async function startRouter(options: RouterOptions): Promise<RouterInstanc
       if (!hasSafeRedirectProtocol(url.href)) {
         throw new Error(`[suamox-router] Blocked navigation to unsafe URL: ${url.href}`);
       }
+      // Una carga completa la retiene `beforeunload`, no los bloqueadores
       window.location.assign(url.toString());
+      return;
+    }
+
+    // Un `history.replaceState()` ajeno pudo cambiar la URL sin que el router se enterara
+    if (restoringTo === null) {
+      currentHref = window.location.href;
+    }
+    const blocker = force ? undefined : findBlocker(new URL(currentHref), url);
+    if (blocker) {
+      hold(blocker, url, () => void navigateTo(url.href, options, true));
       return;
     }
 
@@ -503,9 +662,14 @@ export async function startRouter(options: RouterOptions): Promise<RouterInstanc
     } else {
       window.history.pushState({}, "", nextUrl);
     }
+    historyIndex = navigationIndex();
+    currentHref = window.location.href;
 
     await renderLocation(url, { scroll: options?.scroll ?? true });
   };
+
+  const navigate = (to: string, options?: NavigateOptions): Promise<void> =>
+    navigateTo(to, options, false);
 
   const revalidateRoute = (): Promise<void> =>
     renderLocation(new URL(window.location.href), { scroll: false, revalidate: true });
@@ -594,7 +758,61 @@ export async function startRouter(options: RouterOptions): Promise<RouterInstanc
   };
 
   const onPopState = (): void => {
-    void renderLocation(new URL(window.location.href), { scroll: false });
+    const index = navigationIndex();
+    const from = new URL(currentHref);
+    const to = new URL(window.location.href);
+
+    // Cada espera dura un solo `popstate`: si llega otro, ya no se sabe donde esta
+    const expectedRestore = restoringTo;
+    const next = afterRestore;
+    const accepted = proceedingTo;
+    restoringTo = null;
+    afterRestore = null;
+    proceedingTo = null;
+
+    // La vuelta atras de un bloqueo: la pantalla nunca cambio
+    if (index !== null && index === expectedRestore) {
+      historyIndex = index;
+      next?.();
+      return;
+    }
+
+    // Sin posicion no se sabe cuanto deshacer
+    const delta = index === null || historyIndex === null ? 0 : index - historyIndex;
+    const force = index !== null && index === accepted;
+    const blocker = force || delta === 0 ? undefined : findBlocker(from, to);
+    if (blocker && index !== null && historyIndex !== null) {
+      const target = index;
+      restoringTo = historyIndex;
+      window.history.go(-delta);
+      hold(blocker, to, () => {
+        const run = (): void => {
+          // El usuario pudo moverse con el dialogo abierto, y un push poda lo de delante
+          const entry = getNavigation()?.entries()[target];
+          if (historyIndex === null || entry?.url !== to.href) {
+            void navigateTo(to.href, undefined, true);
+            return;
+          }
+          if (target !== historyIndex) {
+            proceedingTo = target;
+            window.history.go(target - historyIndex);
+          }
+        };
+        // Un `go()` antes de que termine el anterior se pierde
+        if (restoringTo === null) {
+          run();
+        } else {
+          afterRestore = run;
+        }
+      });
+      return;
+    }
+
+    if (index !== null) {
+      historyIndex = index;
+    }
+    currentHref = to.href;
+    void renderLocation(to, { scroll: false });
   };
 
   // Registrar event listeners antes de la hidratacion para que los clicks
@@ -618,6 +836,7 @@ export async function startRouter(options: RouterOptions): Promise<RouterInstanc
       }
       document.removeEventListener("click", onClick);
       window.removeEventListener("popstate", onPopState);
+      getNavigation()?.removeEventListener("currententrychange", onCurrentEntryChange);
       if (prefetch) {
         document.removeEventListener("mouseover", onPrefetch, true);
         document.removeEventListener("focusin", onPrefetch, true);
