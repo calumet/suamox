@@ -82,10 +82,24 @@ Qué hace cada script:
 Todos los comandos cargan el `.env` de la aplicación en `process.env` antes de arrancar, así que el servidor, el build y el SSG ven lo mismo. Lo resuelve `loadEnv` de Vite: `.env`, `.env.local`, `.env.[modo]` y `.env.[modo].local`, con modo `development` en `dev` y `production` en los demás.
 
 - Lo que ya trae el entorno manda sobre el archivo: en un despliegue un `.env` olvidado no pisa las variables del sistema.
-- Se busca solo en la carpeta de la app, como en Next: un monorepo lleva un `.env` por aplicación, y el `envDir` de `vite.config.ts` no mueve esta carga. Así, el `.env` de otra app — o uno compartido en la raíz del repo — no se filtra a esta.
-- Lo compartido de verdad (la URL de la API, por ejemplo) llega por el entorno del proceso: el shell, el CI o el gestor de secretos lo inyecta igual para todas las apps.
-- Con `envDir: false` no se carga ningún archivo.
+- Se busca en el `envDir` de `vite.config.ts` (por defecto, la raíz de la app). En un monorepo con el `.env` en la raíz, `envDir: "../.."`.
 - Sin prefijo: llega todo, no solo `VITE_*`. Lo que va al cliente sigue siendo solo lo que expone `import.meta.env`.
+
+Si el monorepo comparte un solo `.env` entre apps con contratos distintos, una app puede declarar qué claves no carga en la sección `suamox` de su `vite.config.ts`:
+
+```ts
+export default defineConfig({
+  envDir: "../..",
+  suamox: {
+    env: {
+      // No cargar las del portal por escuela ni las del legado
+      exclude: ["COMA_ESCUELA_*", "COMA_LEGADO_*"],
+    },
+  },
+});
+```
+
+Los patrones aceptan `*` como comodín. Recomendación: nombre las variables por familia, con un prefijo por dominio (`COMA_ESCUELA_*`, `COMA_LEGADO_*`), y excluya la familia entera: así también quedan fuera las claves que esa familia sume después. La exclusión solo filtra los archivos: una clave que ya trae el entorno llega igual.
 
 ## 5) Flujo recomendado
 

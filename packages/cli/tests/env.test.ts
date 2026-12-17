@@ -1,12 +1,29 @@
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { loadAppEnv } from "../src/env";
+import { isExcludedEnvKey, loadAppEnv } from "../src/env";
 
-const TOUCHED = ["SOLO_COMPARTIDA", "SOLO_APP", "DEL_ENTORNO", "PORT"];
+const TOUCHED = [
+  "SOLO_APP",
+  "EXCLUIDA_EXACTA",
+  "COMA_LEGADO_URL",
+  "COMA_ESCUELA_HOST",
+  "COMA_ESCUELA_NUEVA",
+  "DEL_ENTORNO",
+  "PORT",
+];
+
+describe("isExcludedEnvKey", () => {
+  it("matches exact names and * globs, nothing else", () => {
+    expect(isExcludedEnvKey("COMA_LEGADO_URL", ["COMA_LEGADO_*"])).toBe(true);
+    expect(isExcludedEnvKey("COMA_ESCUELA_HOST", ["COMA_ESCUELA_HOST"])).toBe(true);
+    expect(isExcludedEnvKey("COMA_ESCUELA_HOST", ["COMA_LEGADO_*"])).toBe(false);
+    expect(isExcludedEnvKey("OTRA", [])).toBe(false);
+  });
+});
 
 describe("loadAppEnv", () => {
   const saved: Record<string, string | undefined> = {};
@@ -37,43 +54,38 @@ describe("loadAppEnv", () => {
     return root;
   };
 
-  it("loads the app .env from its own folder", async () => {
-    const root = await writeApp("export default {};", {
-      ".env": "SOLO_APP=de-la-app\n",
+  it("loads the .env from envDir, as it always has", async () => {
+    const root = await writeApp("export default { envDir: '.' };", {
+      ".env": "SOLO_APP=de-la-app\nCOMA_ESCUELA_HOST=escuela\n",
     });
 
     await loadAppEnv({ root, command: "serve", mode: "development" });
 
     expect(process.env.SOLO_APP).toBe("de-la-app");
+    expect(process.env.COMA_ESCUELA_HOST).toBe("escuela");
   });
 
-  it("does not load a shared root .env in a monorepo, even when envDir points to it", async () => {
-    // El monorepo comparte el .env en la raiz; la app vive en un subdirectorio
-    const root = await writeApp("export default {};", {
-      ".env": "SOLO_COMPARTIDA=si\nSOLO_APP=compartido\n",
-    });
-    const app = join(root, "apps", "portal");
-    await mkdir(app, { recursive: true });
-    await writeFile(join(app, "vite.config.ts"), "export default { envDir: '../..' };");
-    await writeFile(join(app, ".env"), "SOLO_APP=de-la-app\n");
-
-    await loadAppEnv({ root: app, command: "serve", mode: "development" });
-
-    // Solo llega lo de la carpeta de la app: el compartido no se carga
-    expect(process.env.SOLO_APP).toBe("de-la-app");
-    expect(process.env.SOLO_COMPARTIDA).toBeUndefined();
-  });
-
-  it("never overrides what the real environment already brings", async () => {
+  it("does not load excluded keys or their families, but never touches the real environment", async () => {
     process.env.DEL_ENTORNO = "del-shell";
-    const root = await writeApp("export default {};", {
-      ".env": "DEL_ENTORNO=del-archivo\nSOLO_APP=si\n",
-    });
+    process.env.EXCLUIDA_EXACTA = "tambien-del-shell";
+    const root = await writeApp(
+      "export default { suamox: { env: { exclude: ['EXCLUIDA_EXACTA', 'COMA_LEGADO_*', 'COMA_ESCUELA_*'] } } };",
+      {
+        ".env":
+          "EXCLUIDA_EXACTA=del-archivo\nCOMA_LEGADO_URL=http://legado\nCOMA_ESCUELA_HOST=escuela\nCOMA_ESCUELA_NUEVA=nueva\nDEL_ENTORNO=del-archivo\nSOLO_APP=si\n",
+      },
+    );
 
     await loadAppEnv({ root, command: "serve", mode: "development" });
 
-    expect(process.env.DEL_ENTORNO).toBe("del-shell");
+    expect(process.env.COMA_LEGADO_URL).toBeUndefined();
+    expect(process.env.COMA_ESCUELA_HOST).toBeUndefined();
+    // La familia excluida cubre tambien una clave que el archivo sumo despues
+    expect(process.env.COMA_ESCUELA_NUEVA).toBeUndefined();
     expect(process.env.SOLO_APP).toBe("si");
+    // El entorno real manda: ni se pisa ni se excluye
+    expect(process.env.DEL_ENTORNO).toBe("del-shell");
+    expect(process.env.EXCLUIDA_EXACTA).toBe("tambien-del-shell");
   });
 
   it("loads nothing when the app sets envDir: false", async () => {
