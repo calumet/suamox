@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.27.0 (2026-12-17)
+
+### Features
+
+- **Varias apps del mismo monorepo pueden correr en desarrollo a la vez.** El adaptador de Hono engancha el WebSocket de HMR al servidor HTTP de cada app, así que el HMR viaja por el puerto de la app (`3000`, `3001`, …) en vez de abrir el puerto fijo `24678` de Vite, donde la segunda app chocaba. Ya no hace falta derivar un `server.hmr.port` por app en `vite.config.ts`; si la app define el suyo (con `port` o `server`) o apaga el HMR, eso se respeta.
+- **`suamox dev` y `suamox preview` aceptan `--port <n>`.** El puerto sale, en ese orden, de `--port`, de `PORT`, del `server.port` de `vite.config.ts` y del valor por defecto de `server.ts`. Una app puede fijar su puerto en su config de Vite sin mutar `process.env.PORT` como efecto secundario ni duplicarlo en `server.ts`.
+- **La carga del `.env` es en cascada y se puede filtrar.** La CLI carga primero el `.env` de la propia app y después el del `envDir` compartido, con precedencia para la app. Una app puede declarar `suamox.env.exclude` en su `vite.config.ts` (nombres exactos o globs como `COMA_LEGADO_*`) para no cargar las claves de otra app del monorepo; la exclusión solo filtra los archivos, nunca el entorno que ya trae el proceso.
+
+### Correcciones
+
+- **Una URL con codificación inválida respondía 500.** El matcher decodificaba el path entero y, al fallar, casaba la ruta dinámica con el segmento tal cual vino (`/foo/Ca%F1o/bar` entregaba `slug = "Ca%F1o"`), y el 500 llegaba cuando algo decodificaba ese parámetro. Ahora cada segmento se decodifica por separado y un segmento que no es UTF-8 válido no casa con ninguna ruta, ni con un catch-all: la respuesta es el 404, sin correr loaders ni pasar por el manejo de errores. Como efecto lateral, un `%2F` ya no parte un parámetro en dos segmentos: `/blog/a%2Fb` casa con `/blog/:slug` y entrega `slug = "a/b"`.
+
+### Packages
+
+| Paquete                             | Version anterior | Nueva version |
+| ----------------------------------- | ---------------- | ------------- |
+| `@calumet/suamox`                   | 0.13.0           | 0.14.0        |
+| `@calumet/suamox-cli`               | 0.4.2            | 0.5.0         |
+| `@calumet/suamox-create-app`        | 0.5.9            | 0.5.10        |
+| `@calumet/suamox-hono-adapter`      | 0.14.0           | 0.15.0        |
+| `@calumet/suamox-router`            | 0.14.0           | 0.15.0        |
+| `@calumet/suamox-vite-plugin-pages` | 0.18.0           | 0.19.0        |
+
+`@calumet/suamox-router` se republica sin cambios para que su peer acepte `@calumet/suamox` 0.14. `@calumet/suamox-vite-plugin-pages` suma el tipo de la sección `suamox` de `vite.config.ts`.
+
 ## 0.26.0 (2026-11-03)
 
 ### Breaking Changes
