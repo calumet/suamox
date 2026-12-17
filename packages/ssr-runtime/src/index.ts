@@ -322,18 +322,62 @@ function applyReroute(pathname: string): string {
 }
 
 /**
+ * Decodifica un segmento suelto. Un `%` que no forma UTF-8 valido (el `%F1`
+ * de latin-1, un `%zz`) no es un valor que una ruta pueda recibir: devuelve
+ * `null` en vez de lanzar, para que quien casa decida que no hay ruta.
+ */
+const decodeSegment = (segment: string): string | null => {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Parte el pathname y decodifica **cada segmento por separado**: decodificar
+ * el path entero convertiria un `%2F` en una barra de mas y partiria un
+ * parametro en dos. Devuelve `null` si algun segmento no se puede decodificar:
+ * esa URL no casa con ninguna ruta, ni siquiera con un catch-all, porque el
+ * parametro que extraeria no es texto valido.
+ */
+function decodePathSegments(pathname: string): string[] | null {
+  const segments: string[] = [];
+  for (const raw of (pathname === "" ? "/" : pathname).split("/")) {
+    const decoded = decodeSegment(raw);
+    if (decoded === null) {
+      return null;
+    }
+    segments.push(decoded);
+  }
+  return segments;
+}
+
+/** El pathname decodificado y con el reroute aplicado, o `null` si no se puede decodificar */
+function resolveDecodedPathname(pathname: string): { target: string; parts: string[] } | null {
+  const segments = decodePathSegments(pathname);
+  if (segments === null) {
+    return null;
+  }
+  const parts = segments.filter(Boolean);
+  const decoded = normalizePathname(`/${parts.join("/")}`);
+  const target = applyReroute(decoded);
+  // Solo si el reroute reescribio el path hay que volver a partirlo: partir el
+  // que ya traemos desharia un `%2F` que vive dentro de un segmento
+  return { target, parts: target === decoded ? parts : splitPath(target) };
+}
+
+/**
  * Traduce una URL a la ruta contra la que hay que casar: la decodifica, la
  * normaliza y le aplica el reroute. Es lo que el middleware tiene que ver, y el
  * adaptador la llama directamente para no depender de que `matchRoute` case.
+ *
+ * Una URL que no se puede decodificar se devuelve tal cual vino: no casa con
+ * ninguna ruta, pero el middleware del 404 sigue viendo la ruta que se pidio.
  */
 export function resolveRoutePathname(pathname: string): string {
-  let decoded = pathname === "" ? "/" : pathname;
-  try {
-    decoded = decodeURIComponent(decoded);
-  } catch {
-    // Secuencias % inválidas, usar el path original
-  }
-  return applyReroute(normalizePathname(decoded));
+  const resolved = resolveDecodedPathname(pathname);
+  return resolved ? resolved.target : normalizePathname(pathname === "" ? "/" : pathname);
 }
 
 const splitPath = (value: string): string[] => value.split("/").filter(Boolean);
@@ -379,8 +423,13 @@ function compileRoute(route: RouteRecord): CompiledRoute {
  * Hace match de un pathname contra rutas y extrae params
  */
 export function matchRoute(routes: RouteRecord[], pathname: string): MatchResult | null {
-  const target = resolveRoutePathname(pathname);
-  const targetParts = splitPath(target);
+  const resolved = resolveDecodedPathname(pathname);
+  // Una URL con un segmento que no se puede decodificar no casa con ninguna
+  // ruta: respondera el 404 sin correr loaders ni pasar por el manejo de errores
+  if (resolved === null) {
+    return null;
+  }
+  const { target, parts: targetParts } = resolved;
 
   for (const route of routes) {
     const match = matchPattern(compileRoute(route), target, targetParts);
