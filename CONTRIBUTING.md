@@ -108,7 +108,7 @@ Usa mensajes claros y descriptivos:
 
 ## Versionado y Publicación
 
-- Los paquetes se publican en GitHub Packages bajo `@calumet/suamox*`.
+- Los paquetes se publican en [npm](https://www.npmjs.com/org/calumet) bajo `@calumet/suamox*`. Lo hace la CI en cada push a `main`; ver [docs/operaciones/publicar.md](docs/operaciones/publicar.md).
 - No republíques una versión existente. Una vez publicado `x.y.z`, ese número no se puede sobrescribir con código nuevo.
 - Para cualquier cambio publicable, incrementa versión en su `package.json` antes de publicar.
 - Política sugerida de versionado:
@@ -120,9 +120,6 @@ Usa mensajes claros y descriptivos:
   2. Entrada en `CHANGELOG.md` bajo `### Breaking Changes` con: que cambio, cual es el impacto, y pasos de migracion.
   3. Si el cambio afecta la API publica de un paquete (`MiddlewareFunction`, `createServer`, etc.), actualizar los JSDoc correspondientes.
 - Las dependencias del template de `create-app` deben mantenerse con rango semver (`^0.1.0`) para evitar cambios del template en cada patch.
-- Ejemplos de publicación:
-  - Paquete único: `pnpm --filter @calumet/suamox-cli publish --no-git-checks`
-  - Todos los paquetes del framework: `pnpm -r --filter "@calumet/suamox*" publish --no-git-checks`
 
 ## ¿Preguntas?
 

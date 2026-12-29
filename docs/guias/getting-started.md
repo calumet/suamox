@@ -6,21 +6,10 @@ Guía rápida y actualizada para empezar con Suamox.
 
 - Node.js 22+ (recomendado 24)
 - pnpm 10+
-- Token para GitHub Packages (lectura de paquetes)
 
-## 1) Configurar acceso a GitHub Packages
+## 1) Crear proyecto (recomendado)
 
-Suamox se publica en `@calumet` dentro de GitHub Packages.
-
-En tu `.npmrc` de usuario (`~/.npmrc`), agrega:
-
-```ini
-@calumet:registry=https://npm.pkg.github.com
-//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
-always-auth=true
-```
-
-## 2) Crear proyecto (recomendado)
+Los paquetes están en [npm](https://www.npmjs.com/org/calumet) y se instalan sin token ni configuración:
 
 ```bash
 pnpm dlx @calumet/suamox-create-app my-suamox-app
@@ -35,7 +24,16 @@ Si pnpm muestra advertencias de scripts bloqueados (por ejemplo `esbuild`), ejec
 pnpm approve-builds
 ```
 
-## 3) Estructura mínima del proyecto
+### Migrar un proyecto desde GitHub Packages
+
+Antes publicábamos en GitHub Packages. Las versiones que están ahí siguen disponibles, pero las nuevas solo salen en npm. Para pasar un proyecto:
+
+1. Borra `@calumet:registry=https://npm.pkg.github.com` del `.npmrc` del proyecto y del de tu usuario (`~/.npmrc`). La línea vale para todo el scope, así que también redirige los demás paquetes `@calumet/*`.
+2. Sube los paquetes `@calumet/suamox*` a una versión que esté en npm, desde la 0.14.0 de `@calumet/suamox`.
+3. Ejecuta `pnpm install` para que el lockfile deje de apuntar a `npm.pkg.github.com`.
+4. Quita de la CI y del Dockerfile el token con permiso `read:packages`, si ningún otro paquete lo usa.
+
+## 2) Estructura mínima del proyecto
 
 La plantilla genera esto:
 
@@ -54,7 +52,7 @@ my-suamox-app/
 
 Las entradas de cliente y de servidor no están porque no las escribe la aplicación: las genera el plugin. Los tipos de los módulos virtuales tampoco, los envía el paquete y se enganchan desde `types` en el `tsconfig.json`.
 
-## 4) Scripts disponibles
+## 3) Scripts disponibles
 
 ```json
 {
@@ -101,7 +99,7 @@ export default defineConfig({
 
 Los patrones aceptan `*` como comodín. Recomendación: nombre las variables por familia, con un prefijo por dominio (`COMA_ESCUELA_*`, `COMA_LEGADO_*`), y excluya la familia entera: así también quedan fuera las claves que esa familia sume después. La exclusión solo filtra los archivos: una clave que ya trae el entorno llega igual.
 
-## 5) Flujo recomendado
+## 4) Flujo recomendado
 
 Desarrollo:
 
@@ -116,7 +114,7 @@ pnpm run build
 pnpm run preview
 ```
 
-## 6) Siguientes pasos
+## 5) Siguientes pasos
 
 - [css.md](./css.md): estilos globales, CSS Modules y comportamiento en SSR/SSG.
 - [routing.md](./routing.md): convenciones de rutas y layouts.
@@ -126,4 +124,4 @@ pnpm run preview
 - [actions.md](./actions.md): escrituras que corren en el servidor, con `*.actions.ts`.
 - [ssr.md](./ssr.md): ciclo SSR en dev y producción.
 - [ssg.md](./ssg.md): prerender y salida estática.
-- [../operaciones/github-packages-checklist.md](../operaciones/github-packages-checklist.md): publicación y versionado en GitHub Packages.
+- [../operaciones/publicar.md](../operaciones/publicar.md): cómo publicamos los paquetes en npm.

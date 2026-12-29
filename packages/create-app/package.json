@@ -1,6 +1,6 @@
 {
   "name": "@calumet/suamox-create-app",
-  "version": "0.5.11",
+  "version": "0.5.12",
   "description": "Scaffold a new Suamox project",
   "type": "module",
   "bin": {
@@ -36,5 +36,10 @@
     "@types/node": "^26.6.2",
     "tsdown": "^0.23.0",
     "typescript": "^7.0.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/calumet/suamox.git",
+    "directory": "packages/create-app"
   }
 }

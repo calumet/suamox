@@ -58,7 +58,7 @@ El plugin genera dos módulos virtuales:
 
 #### `virtual:pages` — Módulo cliente
 
-No incluye `loader()` ni `getStaticPaths()`. Usado en `src/entry-client.tsx`:
+No incluye `loader()` ni `getStaticPaths()`. Lo usa la entrada de cliente que genera el plugin:
 
 ```ts
 import { routes } from "virtual:pages";
@@ -66,7 +66,7 @@ import { routes } from "virtual:pages";
 
 #### `virtual:pages/server` — Módulo servidor
 
-Incluye `loader()` y `getStaticPaths()` de cada página. Usado en `src/entry-server.tsx`:
+Incluye `loader()` y `getStaticPaths()` de cada página. Lo usa la entrada de servidor que genera el plugin:
 
 ```ts
 export { routes } from "virtual:pages/server";

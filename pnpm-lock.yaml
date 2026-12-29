@@ -9,8 +9,8 @@ importers:
   .:
     devDependencies:
       '@calumet/elise-linter':
-        specifier: ^0.9.0
-        version: 0.9.0(oxfmt@0.68.0)(oxlint@1.83.0)
+        specifier: jsr:^0.11.0
+        version: '@jsr/calumet__elise-linter@0.11.0'
       '@calumet/suamox':
         specifier: workspace:*
         version: link:packages/ssr-runtime
@@ -309,16 +309,6 @@ packages:
     resolution: {integrity: sha512-6zABk/ECA/QYSCQ1NGiVwwbQerUCZ+TQbp64Q3AgmfNvurHH0j8TtXa1qbShXA6qqkpAj4V5W8pP6mLe1mcMqA==}
     engines: {node: '>=18'}
 
-  '@calumet/elise-linter@0.9.0':
-    resolution: {integrity: sha512-UwZ/1M6DZ/XRKh6RXhBhJ4tHe1ntB7APX8jWz8T5441RDbyLSGc1b6Y//uWtPB1LfOb8IyV5ArBawMcZK2yfEQ==, tarball: https://npm.pkg.github.com/download/@calumet/elise-linter/0.9.0/ccd2d09af25cc1d79024717423ed02cd2340f1fa}
-    peerDependencies:
-      '@shadcn/lint': '>=0.1.0'
-      oxfmt: '>=0.68.0'
-      oxlint: '>=1.80.0'
-    peerDependenciesMeta:
-      '@shadcn/lint':
-        optional: true
-
   '@epic-web/invariant@1.0.0':
     resolution: {integrity: sha512-lrTPqgvfFQtR/eY/qkIzp98OGdNJu0m5ji3q/nJI8v3SXkRKEnWiOxMmbvcSoAIzv/cGiuvRy57k4suKQSAdwA==}
 
@@ -496,6 +486,9 @@ packages:
 
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
+
+  '@jsr/calumet__elise-linter@0.11.0':
+    resolution: {integrity: sha512-McDbtwYRo4UFgrtld1Gps8fjXV2YtK9EKnRDDzp1ZnBEa5XDF802b/T+NBTpR9wxCEsBaXE4ru7mOQOzRuA7IA==, tarball: https://npm.jsr.io/~/11/@jsr/calumet__elise-linter/0.11.0.tgz}
 
   '@nodelib/fs.scandir@2.1.5':
     resolution: {integrity: sha512-vq24Bq3ym5HEQm2NKCr3yXDwjc7vTsEThRDnkp2DK9p1uqLR+DHurm/NOTo0KG7HYHU7eppKZj3MyqYuMBf62g==}
@@ -1755,11 +1748,6 @@ snapshots:
 
   '@bcoe/v8-coverage@1.0.2': {}
 
-  '@calumet/elise-linter@0.9.0(oxfmt@0.68.0)(oxlint@1.83.0)':
-    dependencies:
-      oxfmt: 0.68.0
-      oxlint: 1.83.0
-
   '@epic-web/invariant@1.0.0': {}
 
   '@esbuild/aix-ppc64@0.28.1':
@@ -1854,6 +1842,15 @@ snapshots:
     dependencies:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.5.5
+
+  '@jsr/calumet__elise-linter@0.11.0':
+    dependencies:
+      oxfmt: 0.68.0
+      oxlint: 1.83.0
+    transitivePeerDependencies:
+      - oxlint-tsgolint
+      - svelte
+      - vite-plus
 
   '@nodelib/fs.scandir@2.1.5':
     dependencies:
