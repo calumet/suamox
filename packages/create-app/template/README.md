@@ -8,22 +8,6 @@ Aplicación inicial construida con Suamox, Vite, React y Hono.
 - Node.js 22+ (24 recomendado)
 - pnpm 10+
 
-## Autenticación en GitHub Packages
-
-Esta plantilla ya incluye un `.npmrc` de proyecto con:
-
-```ini
-@calumet:registry=https://npm.pkg.github.com
-```
-
-Igualmente necesitas autenticación en tu `~/.npmrc` de usuario (o en CI):
-
-```ini
-//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
-```
-
-`GITHUB_TOKEN` debe ser un Personal Access Token con permisos de lectura de paquetes.
-
 ## Inicio rápido
 
 ```bash
@@ -45,12 +29,11 @@ Abre `http://localhost:3000`.
 
 ```txt
 src/
-  entry-client.tsx   # Bootstrap del cliente
-  entry-server.tsx   # Entry del manifest de rutas del servidor
   middleware.ts      # Middleware de servidor (locals, auth, etc.)
   styles/
     global.css       # Estilos globales
   pages/
+    root.tsx         # Envuelve todas las páginas; importa el CSS global
     layout.tsx       # Layout raíz
     index.tsx        # Página de inicio (/)
 server.ts            # Entry del servidor Hono
@@ -59,7 +42,7 @@ vite.config.ts       # Vite + plugin suamoxPages
 
 ## CSS
 
-- Importa estilos globales desde `src/entry-client.tsx`.
+- Importa estilos globales desde `src/pages/root.tsx`.
 - Para estilos por componente/página usa `*.module.css`.
 - En build/SSR/SSG Suamox resuelve CSS usando el manifest de Vite.
 

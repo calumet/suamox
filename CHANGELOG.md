@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.28.1 (2026-12-29)
+
+### Publicación en npm
+
+Los paquetes salen en [npm](https://www.npmjs.com/org/calumet) y dejan de publicarse en GitHub Packages. Se instalan sin token ni `.npmrc`. El código es el mismo, y lo ya publicado en GitHub Packages sigue disponible ahí. Para pasar un proyecto, los pasos están en la [guía de inicio](docs/guias/getting-started.md#migrar-un-proyecto-desde-github-packages).
+
+`create-app` deja de generar el `.npmrc` que apuntaba a GitHub Packages y de pedir el token al terminar.
+
+### Packages
+
+| Paquete                      | Version anterior | Nueva version |
+| ---------------------------- | ---------------- | ------------- |
+| `@calumet/suamox-create-app` | 0.5.11           | 0.5.12        |
+
 ## 0.28.0 (2026-12-17)
 
 ### Features

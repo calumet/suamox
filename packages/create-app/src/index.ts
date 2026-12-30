@@ -10,9 +10,6 @@ create-suamox <project-name>
 const templateRoot = fileURLToPath(new URL("../template", import.meta.url));
 
 const resolveTemplateEntryName = (name: string): string => {
-  if (name === "_npmrc") {
-    return ".npmrc";
-  }
   if (name === "_gitignore") {
     return ".gitignore";
   }
@@ -80,7 +77,6 @@ const main = async () => {
   console.log(`Suamox app created at ${targetDir}`);
   console.log(`Next steps:`);
   console.log(`  cd ${name}`);
-  console.log(`  # add auth in ~/.npmrc: //npm.pkg.github.com/:_authToken=\${GITHUB_TOKEN}`);
   console.log(`  pnpm install`);
   console.log(`  pnpm run dev`);
 };
